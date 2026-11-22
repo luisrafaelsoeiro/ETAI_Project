@@ -266,8 +266,9 @@ diagnostics:
   # purchase -- the date itself, and ratios of columns of the same row. All are computed so the
   # ablations of the notebook can be reproduced; a task uses one only when it lists it in
   # `extra_numeric_features`. Used: the date parts (regression). Tested and rejected: every ratio,
-  # including tax_rate ... gap_variability (nb06 8: none helps both tasks; in classification
-  # purchase_rate, count_share_90d and gap_variability are decisively worse)
+  # including tax_rate ... gap_variability (nb06 8: none helps both tasks; in classification no
+  # feature improves the mean accuracy and purchase_rate is worse on all 5 folds). ticket_vs_usual had
+  # a gain on 5/5 folds in regression in nb06 8 that nb06 12 (three seeds) did not reproduce
   date_features: [month, weekday]
   derived_features:
     margin: "net_total - cost"
@@ -520,8 +521,9 @@ preprocessing:
   scaler: robust                      # none | standard | minmax | robust
   # columns removed from the feature lists of BOTH tasks: no signal (mutual information below the
   # shuffled-target noise floor, importance ~0; the exploration finds them dominated by one category).
-  # Putting them back does not help regression and gains at most 0.0014 accuracy in classification
-  # (nb06 9.1). Each task adds its own list in `<task>.preprocessing`.
+  # Putting them back makes the regression RMSE 0.2 lower, 1.4 higher and 1.2 higher, and the
+  # classification accuracy 0.0002 lower, unchanged and 0.0005 higher (nb06 9.1). Each task adds its
+  # own list in `<task>.preprocessing`.
   # `drop_features` also removes the imputation settings that read a dropped column (none today)
   exclude_features: [global_discount_total, commercial_zone, warehouse]
   # optional feature-selection step between the recipe and the model, fitted inside the Pipeline on
@@ -553,8 +555,10 @@ classification:
   # Retain target + standard as a reference; nb06 full feature ablations await rerun.
   # nb03 4: retain median / most frequent as a reference, not a demonstrated optimum.
   # The excluded columns retain the earlier feature list; reassess with shortlisted models.
+  # nb06 9.1: the 6 excluded columns (3 shared) take the model from 35 to 29 columns, accuracy +0.0024
+  # (3/5 folds, 1 tie; descriptive).
   # `is_first_purchase` stays although it is exactly prior_purchase_count == 0: first purchases are a
-  # segment of their own (exploration 9.3) and a linear or distance-based model cannot build the flag
+  # segment of their own (exploration 9.2) and a linear or distance-based model cannot build the flag
   # from the count; to be confirmed on each final model before it is excluded
   preprocessing:
     encoder: target
@@ -618,7 +622,10 @@ regression:
                              customer_since_before_records]
     extra_categorical_features: [country_or_region, commercial_region, island, municipality]
     # Provisional exclusions from nb06; current model-specific benefit is not established.
-    # `has_gap_history` represents prior_purchase_count >= 2 explicitly.
+    # nb06 9.1: the 6 excluded columns (3 shared) take the model from 44 to 38 columns, RMSE 5.2 lower
+    # (4/5 folds; descriptive). `line_item_count`, `profile_completeness`, `purchase_weekday`,
+    # `shipping_cost` and `has_gap_history` stay: dropping any of them as well makes the RMSE 0.4 to 2.1
+    # higher. `has_gap_history` represents prior_purchase_count >= 2 explicitly.
     exclude_features: [cost, country_or_region, customer_since_before_records]
     # Explicit "Missing" represents an unknown category. Refreshed nb03 4/15 comparisons
     # support retaining this policy provisionally; they do not prove it optimal.
