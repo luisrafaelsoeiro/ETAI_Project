@@ -59,10 +59,10 @@ pip install -r requirements.txt
 ```bash
 python main.py                          # both tasks: classification, then regression
 python main.py --task classification    # or: --task regression
-python tests/test_pipeline.py           # 20 automated checks of the pipeline (or: python -m pytest tests)
+python tests/test_pipeline.py           # 34 automated checks of the pipeline (or: python -m pytest tests)
 ```
 
-The notebooks in `notebooks/` run with the same environment and find the project root themselves. They follow the workflow in order (01 → 06), and each one also runs on its own.
+The notebooks in `notebooks/` run with the same environment and find the project root themselves. The shared preprocessing workflow is 01–06. [08 Regression modelling](notebooks/08_regression_modelling.ipynb) compares regressors and analyses conditional spend. See the [regression notebook review](docs/regression_notebook_review.md) for results and replay instructions. The dashboard export is in [07 Dashboard export](notebooks/07_dashboard_export.ipynb).
 
 ### What `python main.py` does, per task
 
@@ -120,9 +120,11 @@ ETAI_Project/
 │   ├── 03_missing_values.ipynb     # target missingness, missingness mechanism, exact recoveries, customer-history
 │   │                               # fill, row limits, estimates from related columns, imputers, expanded KNN sensitivity
 │   ├── 04_outlier_detection.ipynb  # data errors vs valid extremes, transformations and row removal in temporal CV
-│   ├── 05_preprocessing_and_models.ipynb        # build_preprocessor, encoder x scaler, models, final model scores
-│   └── 06_feature_engineering_selection.ipynb   # data additions, redundancy, relevance, permutation importance,
-│                                   # engineered features, feature selection
+│   ├── 05_pipeline_and_models.ipynb        # build_preprocessor, encoder x scaler, models, final model scores
+│   ├── 06_feature_engineering_selection.ipynb   # data additions, redundancy, relevance, permutation importance,
+│   │                               # engineered features, feature selection
+│   ├── 07_dashboard_export.ipynb                # cleaned purchases and customers for the dashboard
+│   └── 08_regression_modelling.ipynb            # conditional spend, tuning, residuals and spend drivers
 │
 ├── src/                            # shared by both tasks
 │   ├── data.py                     # loading, placeholder report, column names, schema and customer_id validation, dtypes
@@ -147,7 +149,7 @@ ETAI_Project/
 │   └── evaluate.py                 # metrics (SCORING), error reports by spend band
 │
 ├── tests/
-│   └── test_pipeline.py            # 20 checks: feature lists, indicators, leakage, cleaning, schema, selection step, exclusions,
+│   └── test_pipeline.py            # 34 checks: feature lists, indicators, leakage, cleaning, schema, selection step, exclusions,
 │                                   # placeholders, save/load/predict, tuning, Kaggle format, customer table,
 │                                   # exact recoveries, customer-history fill, row limits, column estimates
 │
@@ -519,7 +521,7 @@ For categorical fallbacks, the controlled history × mode/Missing experiment is 
 
 ### 11. Recipe + model = one Pipeline [05 §3–4]
 
-Mean temporal-CV scores on the development set, with each task's final recipe (`notebooks/05_preprocessing_and_models.ipynb`, section 4):
+Mean temporal-CV scores on the development set, with each task's final recipe (`notebooks/05_pipeline_and_models.ipynb`, section 4):
 
 | Model | Classification accuracy (train / validation) | Regression RMSE (train / validation) |
 |---|---|---|
