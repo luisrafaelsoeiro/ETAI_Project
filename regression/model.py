@@ -21,25 +21,27 @@ _MODELS = {
     "xgboost": XGBRegressor,
 }
 
+# the model is fitted on the transformed target; predictions are transformed back, so every
+# score stays in euros
+_TARGET_TRANSFORMS = {
+    "none": None,
+    "log1p": (np.log1p, np.expm1),
+}
+
 
 def build_model(model_config: dict):
-    """Builds the model named by `model_config["type"]` with `model_config["params"]`.
-
-    `model_config["target_transform"]` is `none` or `log1p`. With log1p the model learns
-    log(1 + spend) and its predictions are mapped back to euros, so every metric stays in
-    euros. The fitted inner model is then `.regressor_`, and tuned params need the prefix
-    `regressor__` (e.g. model__regressor__alpha).
-    """
+    """Builds the model named by `model_config["type"]` with `model_config["params"]`, wrapped
+    in a TransformedTargetRegressor when `target_transform` is not "none"."""
     model_type = model_config["type"]
     params = model_config.get("params") or {}
     if model_type not in _MODELS:
         raise ValueError(f"Unknown regression model: {model_type}. Options: {list(_MODELS)}")
     model = _MODELS[model_type](**params)
 
-    # YAML reads a bare none as the string "none", not as null
-    transform = str(model_config.get("target_transform") or "none").lower()
-    if transform == "log1p":
-        return TransformedTargetRegressor(regressor=model, func=np.log1p, inverse_func=np.expm1)
-    if transform != "none":
-        raise ValueError(f"Unknown target_transform: {transform}. Options: none, log1p")
-    return model
+    transform = model_config.get("target_transform", "none")
+    if transform not in _TARGET_TRANSFORMS:
+        raise ValueError(f"Unknown target_transform: {transform}. Options: {list(_TARGET_TRANSFORMS)}")
+    if _TARGET_TRANSFORMS[transform] is None:
+        return model
+    func, inverse_func = _TARGET_TRANSFORMS[transform]
+    return TransformedTargetRegressor(regressor=model, func=func, inverse_func=inverse_func)

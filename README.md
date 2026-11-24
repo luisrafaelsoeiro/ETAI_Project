@@ -62,7 +62,7 @@ python main.py --task classification    # or: --task regression
 python tests/test_pipeline.py           # 34 automated checks of the pipeline (or: python -m pytest tests)
 ```
 
-The notebooks in `notebooks/` run with the same environment and find the project root themselves. Start with [00 Data exploration](notebooks/00_data_exploration.ipynb), continue through preprocessing (01–06), then classification (07) and regression (08). Each notebook can also be run independently; regression tuning requires a full execution to refresh all recorded results.
+The notebooks in `notebooks/` run with the same environment and find the project root themselves. Start with [00 Data exploration](notebooks/00_data_exploration.ipynb), continue through preprocessing (01–06), then classification (07). Each notebook can also be run independently. The [regression modelling notebook](https://github.com/luisrafaelsoeiro/ETAI_Project/blob/regression-modelling/notebooks/08_regression_modelling.ipynb) is maintained in the `regression-modelling` branch.
 
 ### What `python main.py` does, per task
 
@@ -124,9 +124,8 @@ ETAI_Project/
 │   ├── 05_pipeline_and_models.ipynb                # build_preprocessor, encoder x scaler, models, final model scores
 │   ├── 06_feature_engineering_selection.ipynb   # data additions, redundancy, relevance, permutation importance,
 │   │                               # engineered features, feature selection
-│   ├── 07_classification_modelling.ipynb        # baselines, 7 tuned models (Optuna + nested CV), metric comparison,
-│   │                               # final model, threshold & business value, SHAP / LIME, drivers of return
-│   └── 08_regression_modelling.ipynb            # conditional spend, model comparison, tuning, residuals and spend drivers
+│   └── 07_classification_modelling.ipynb        # baselines, 7 tuned models (Optuna + nested CV), metric comparison,
+│                                   # final model, threshold & business value, SHAP / LIME, drivers of return
 │
 ├── src/                            # shared by both tasks
 │   ├── data.py                     # loading, placeholder report, column names, schema and customer_id validation, dtypes

@@ -1,15 +1,12 @@
 """
-What is specific to evaluating the regressor (how much will the customer spend in the next
-90 days?): its metrics, what the reports predict (spend in EUR), and the reports on the
-out-of-fold and locked-test predictions. The cross-validation itself is shared
-(src/evaluate.py).
-
-All reports are computed on customers who actually returned, in euros.
-
+What is specific to evaluating the regressor (how much will a returning customer spend in the
+next 90 days?): its metrics, what the reports predict (the spend in euros), and the reports on
+the out-of-fold and locked-test predictions -- overall errors, bias, and errors by spend band.
+The cross-validation itself is shared (src/evaluate.py).
 """
 import numpy as np
 import pandas as pd
-from sklearn.metrics import mean_absolute_error, median_absolute_error, r2_score, root_mean_squared_error
+from sklearn.metrics import mean_absolute_error, r2_score, root_mean_squared_error
 
 # metrics that config.yaml -> regression.metrics may list: {name: sklearn scoring string}
 # (errors are negated by sklearn so that greater is better; reports show them positive)
@@ -22,43 +19,28 @@ SCORING = {
 
 
 def predict_for_report(model, X) -> np.ndarray:
-    """Predicted spend in euros. """
-    return np.clip(np.asarray(model.predict(X), dtype=float), 0.0, None)
+    """Predicted spend in euros."""
+    return model.predict(X)
 
-def regression_metrics(y_true, y_pred) -> dict:
-    """RMSE, MAE, median AE, R2 and mean error (bias: >0 means over-prediction)."""
-    y_true = np.asarray(y_true, dtype=float)
-    y_pred = np.asarray(y_pred, dtype=float)
-    return {
-        "rmse": root_mean_squared_error(y_true, y_pred),
-        "mae": mean_absolute_error(y_true, y_pred),
-        "median_ae": median_absolute_error(y_true, y_pred),
-        "r2": r2_score(y_true, y_pred),
-        "bias": float(np.mean(y_pred - y_true)),
-    }
 
-def _prediction_report(y_true, prediction, title: str) -> str:
-    y_true = pd.Series(y_true).astype(float).reset_index(drop=True)
-    prediction = pd.Series(np.asarray(prediction, dtype=float))
-    m = regression_metrics(y_true, prediction)
-
-    # error by spend band: shows whether the model is only good on small or on large spenders
-    bands = pd.qcut(y_true, q=4, duplicates="drop")
-    by_band = (pd.DataFrame({"band": bands, "abs_error": (prediction - y_true).abs(),
-                             "error": prediction - y_true})
-               .groupby("band", observed=True)
-               .agg(rows=("abs_error", "size"), mae=("abs_error", "mean"), bias=("error", "mean")))
-
-    return (f"{title} ({len(y_true)} rows, EUR):\n"
-            f"  rmse: {m['rmse']:.2f}   mae: {m['mae']:.2f}   median_ae: {m['median_ae']:.2f}   "
-            f"r2: {m['r2']:.4f}   bias: {m['bias']:+.2f}\n"
-            f"  spend: true mean {y_true.mean():.2f} / predicted mean {prediction.mean():.2f}\n\n"
-            f"Error by true-spend quartile:\n{by_band.round(2).to_string()}\n")
+def _prediction_report(y_true, y_pred, title: str) -> str:
+    y_true, y_pred = np.asarray(y_true, dtype=float), np.asarray(y_pred, dtype=float)
+    errors = y_pred - y_true
+    bands = pd.qcut(y_true, 4, labels=["lowest 25%", "25-50%", "50-75%", "highest 25%"])
+    by_band = (pd.DataFrame({"true spend band": bands, "true": y_true, "error": errors})
+               .groupby("true spend band", observed=True)
+               .agg(rows=("true", "size"), mean_true=("true", "mean"), mean_error=("error", "mean"),
+                    mae=("error", lambda e: e.abs().mean())))
+    return (f"{title} ({len(y_true)} rows):\n"
+            f"  rmse: {root_mean_squared_error(y_true, y_pred):.1f}   mae: {mean_absolute_error(y_true, y_pred):.1f}   "
+            f"r2: {r2_score(y_true, y_pred):.4f}   mean error (bias): {errors.mean():+.1f}\n\n"
+            f"Errors by true spend band (mean_error > 0: over-prediction):\n"
+            f"{by_band.to_string(float_format=lambda v: f'{v:.1f}')}\n")
 
 
 def oof_report(y_true, oof_prediction: pd.Series) -> str:
-    """Metrics of the out-of-fold predictions (the rows some fold validated -- temporal
-    folds never validate the first block)."""
+    """Errors of the out-of-fold predictions (the rows some fold validated -- temporal folds
+    never validate the first block)."""
     validated = oof_prediction.notna()
     return _prediction_report(pd.Series(y_true)[validated.to_numpy()], oof_prediction[validated],
                               "Out-of-fold predictions, development set")
