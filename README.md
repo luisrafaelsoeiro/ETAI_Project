@@ -59,10 +59,10 @@ pip install -r requirements.txt
 ```bash
 python main.py                          # both tasks: classification, then regression
 python main.py --task classification    # or: --task regression
-python tests/test_pipeline.py           # 20 automated checks of the pipeline (or: python -m pytest tests)
+python tests/test_pipeline.py           # 34 automated checks of the pipeline (or: python -m pytest tests)
 ```
 
-The notebooks in `notebooks/` run with the same environment and find the project root themselves. They follow the workflow in order (01 → 06), and each one also runs on its own.
+The notebooks in `notebooks/` run with the same environment and find the project root themselves. The preprocessing workflow is 01 → 06, then classification modelling (07); `07_dashboard_export` exports the cleaned data for the dashboard. Each one also runs on its own.
 
 ### What `python main.py` does, per task
 
@@ -111,7 +111,8 @@ ETAI_Project/
 │
 ├── data/
 │   ├── README.md                   # data dictionary
-│   └── raw/                        # train.csv, test.csv, clientes.csv, sample_submission.csv (never modified)
+│   ├── raw/                        # train.csv, test.csv, clientes.csv, sample_submission.csv (never modified)
+│   └── dashboard/                  # cleaned purchases, customers and cleaning report (from 07_dashboard_export)
 │
 ├── notebooks/                      # evidence for every decision, in workflow order (they import the pipeline's own code)
 │   ├── 01_data_cleaning.ipynb      # diagnosis, validation, dates, duplicates, identity and consistency rules,
@@ -120,11 +121,12 @@ ETAI_Project/
 │   ├── 03_missing_values.ipynb     # target missingness, missingness mechanism, exact recoveries, customer-history
 │   │                               # fill, row limits, estimates from related columns, imputers, expanded KNN sensitivity
 │   ├── 04_outlier_detection.ipynb  # data errors vs valid extremes, transformations and row removal in temporal CV
-│   ├── 05_preprocessing_and_models.ipynb        # build_preprocessor, encoder x scaler, models, final model scores
+│   ├── 05_pipeline_and_models.ipynb             # build_preprocessor, encoder x scaler, models, final model scores
 │   ├── 06_feature_engineering_selection.ipynb   # data additions, redundancy, relevance, permutation importance,
 │   │                               # engineered features, feature selection
-│   └── 07_classification_modelling.ipynb        # baselines, 7 tuned models (Optuna + nested CV), metric comparison,
-│                                   # final model, threshold & business value, SHAP / LIME, drivers of return
+│   ├── 07_classification_modelling.ipynb        # baselines, 7 tuned models (Optuna + nested CV), metric comparison,
+│   │                               # final model, threshold & business value, SHAP / LIME, drivers of return
+│   └── 07_dashboard_export.ipynb                # cleaned purchases and customers for the dashboard
 │
 ├── src/                            # shared by both tasks
 │   ├── data.py                     # loading, placeholder report, column names, schema and customer_id validation, dtypes
@@ -149,7 +151,7 @@ ETAI_Project/
 │   └── evaluate.py                 # metrics (SCORING), error reports by spend band
 │
 ├── tests/
-│   └── test_pipeline.py            # 20 checks: feature lists, indicators, leakage, cleaning, schema, selection step, exclusions,
+│   └── test_pipeline.py            # 34 checks: feature lists, indicators, leakage, cleaning, schema, selection step, exclusions,
 │                                   # placeholders, save/load/predict, tuning, Kaggle format, customer table,
 │                                   # exact recoveries, customer-history fill, row limits, column estimates
 │
@@ -377,26 +379,26 @@ Training goes from 6,534 to 6,469 rows. **test.csv keeps all 986 rows**, and the
 | `random_noise` | removed | noise by name and by evidence (correlation with the target −0.012) |
 | `id`, `customer_id`, `purchase_date` | never model inputs (kept in `extras`) | identifiers; needed for the temporal split and the submission |
 | the other task's target | removed from `X` in both tasks | target leakage |
-| date parts (`purchase_month`, `purchase_weekday`) | **regression only** | 48 RMSE better on all 5 folds; no effect on classification (−0.0005) |
-| customer table: `commercial_region`, `island`, `municipality`, `years_as_customer` (and `country_or_region`, excluded below) | **regression only** | 44 RMSE better as a block. For classification it is worse under the former 2SE heuristic (0.004 better without) |
-| `profile_completeness` (§13) | **regression only** | 0.7 RMSE better together with the registration flag (3/5 folds), with a clear reason: incomplete profiles repurchase less. Dropping it from the final list makes the RMSE 3.4 higher [06 §9.1] |
-| `customer_since_before_records` (§13) | computed, **excluded** (regression) | no measurable effect: putting it back makes the RMSE 2.3 worse (1/5 folds), and `years_as_customer` already carries the registration year. The exploration finds no consistent trend across registration cohorts [06 §9.1] |
+| date parts (`purchase_month`, `purchase_weekday`) | **regression only** | 47.2 RMSE lower on all 5 folds (`consistent_gain`); classification +0.0005 (3/5 folds, 1 tie), no practical difference [06 §1.2] |
+| customer table: `commercial_region`, `island`, `municipality`, `years_as_customer` (and `country_or_region`, excluded below) | **regression only** | 44.1 RMSE lower as a block (3/5 folds); together with the date parts, 53.2 lower than the original features (4/5 folds). For classification it is worse: the same recipe without it is 0.0050 higher, on all 5 folds [06 §1.2] |
+| `profile_completeness` (§13) | **regression only** | 0.7 RMSE better together with the registration flag (3/5 folds), with a clear reason: incomplete profiles repurchase less. Dropping it as well makes the RMSE 1.0 higher on average, although 3 of 5 folds favour dropping it [06 §9.1] |
+| `customer_since_before_records` (§13) | computed, **excluded** (regression) | no clear effect: putting it back is 0.8 RMSE worse on average (2/5 folds better), and `years_as_customer` already carries the registration year. The exploration finds no consistent trend across registration cohorts [06 §9.1] |
 | unused `clientes.csv` columns | not used | `customer_type` 100% missing; `company_name`, `address` act as a customer id; `street`, `city` ~50% missing with hundreds of levels; postal codes covered by the kept geography |
-| ratios: `margin`, `margin_rate`, `discount_rate`, `avg_line_value`, `spend_share_30d/90d` | computed, not used | no effect for either task (+0.002 accuracy, 3 RMSE: noise) |
-| customer-behaviour features: `tax_rate`, `overdue_ratio`, `purchase_rate`, `count_share_90d`, `ticket_vs_usual`, `spend_trend`, `gap_variability` | computed, not used | none helps both tasks [06 §8]. In classification `purchase_rate`, `count_share_90d` and `gap_variability` are worse under the former 2SE heuristic (accuracy −0.0038, −0.0045 and −0.0021, worse on all 5 folds); in regression the best is `purchase_rate` (RMSE 4.6 better, 4/5 folds, below the former 2SE cutoff) and `gap_variability` is worse and less stable. The windows and `prior_*` statistics already hold the recency and frequency of the customer |
-| rare-category grouping (`RareCategoryGrouper`, < 10 / < 30 training rows) | off | classification −0.007 (above the former 2SE cutoff) / −0.005; regression 6 / 4 RMSE worse (noise). The target encoder already shrinks rare categories |
-| `global_discount_total`, `commercial_zone`, `warehouse` | **excluded in both tasks** | no signal: mutual information below the shuffled-target noise floor; `global_discount_total` is zero in 98.6% of rows (correlation −0.04 and −0.06 with the targets); `commercial_zone` and `warehouse` are dominated by one category (exploration §6.3). Putting them back does not help regression (RMSE 2.0 to 2.9 worse) and gains at most 0.0014 accuracy in classification [06 §9.1] |
-| `document_series`, `shipping_cost`, `invoice_count_current_purchase` | **excluded in classification** | `document_series`: repurchase rate ≈ 55% in every main category; `shipping_cost`: zero in 82% of rows, correlation 0.02; `invoice_count_current_purchase`: almost always one invoice (exploration §6.2–6.3). They stay in regression: dropping `document_series` or `shipping_cost` as well makes the RMSE 2.8 and 4.2 higher; `invoice_count_current_purchase` was not tested there (its correlation with `spend_next_90d` is 0.09, the highest of the three) |
-| `cost`, `country_or_region`, `customer_since_before_records` | **excluded in regression** | `cost`: correlation with the target 0.002, at the level of `random_noise` (−0.004); putting it back makes the RMSE 6.3 higher. `country_or_region`: 94.4% of customers are in one country (exploration §8.1). In classification `cost` stays: dropping it as well gains 0.0017 accuracy (3/5 folds, below the former 2SE cutoff) |
-| `is_first_purchase`, `has_gap_history` | **kept on purpose** (both tasks) | exact functions of `prior_purchase_count` (`== 0`, `>= 2`), so trees lose nothing. But first purchases are a segment of their own (exploration §9.2: 812 rows, 39% repurchase) and a linear or distance-based model cannot build the flag from the count. Dropping `has_gap_history` makes the regression RMSE 3.0 higher; dropping `is_first_purchase` gains 0.0010 accuracy (below the former 2SE cutoff). To be confirmed on each final model |
-| `line_item_count`, `purchase_weekday`, `profile_completeness` (regression) | kept | dropping any of them as well makes the RMSE 3.4 to 4.1 higher; `purchase_weekday` also has signal in the exploration (Saturday 50% repurchase, Monday 67%) |
-| automatic selection (`preprocessing.selection`: variance, L1, forest, k-best) | implemented, **off** | fitted inside the Pipeline on training rows only. None beats the fixed lists: `kbest` and the forest-mean selector are worse under the former 2SE heuristic in regression; L1 (`C=0.1`) and the forest-median selector match the full classification recipe with 19 and 18 of 35 columns (+0.002, below the former 2SE cutoff) [06 §9] |
+| ratios: `margin`, `margin_rate`, `discount_rate`, `avg_line_value`, `spend_share_30d/90d` | computed, not used | no practical difference on top of the date parts and the customer table: classification +0.0031 (2/5 folds, 2 ties), regression 1.6 RMSE lower (3/5 folds) [06 §1.2] |
+| customer-behaviour features: `tax_rate`, `overdue_ratio`, `purchase_rate`, `count_share_90d`, `ticket_vs_usual`, `spend_trend`, `gap_variability` | computed, not used | none helps both tasks [06 §8]. In classification no feature improves the mean accuracy: `purchase_rate` −0.0031 (worse on all 5 folds), `count_share_90d` −0.0038, `gap_variability` −0.0010, all numeric −0.0041. In regression `ticket_vs_usual` had `consistent_gain` in the first run (2.9 RMSE lower on 5/5 folds) but not in the controlled experiment with three seeds and a tax-inclusive basis (0.1 higher on average, [06 §12]); `purchase_rate` is 4.8 lower (4/5 folds) and `gap_variability` 22.2 higher with less stable folds. The windows and `prior_*` statistics already hold the recency and frequency of the customer |
+| rare-category grouping (`RareCategoryGrouper`, < 10 / < 30 training rows) | off | at 10 rows: classification −0.0062 (no fold better, 1 tie), regression 6.8 RMSE higher (1/5 folds); the 30-row means are also lower (0.7031 and 1998.2 against 0.7066 and 1994.9). The target encoder already shrinks rare categories [06 §1.2] |
+| `global_discount_total`, `commercial_zone`, `warehouse` | **excluded in both tasks** | no signal: mutual information below the shuffled-target noise floor; `global_discount_total` is zero in 98.6% of rows (correlation −0.04 and −0.06 with the targets); `commercial_zone` and `warehouse` are dominated by one category (exploration §6.3). Putting them back makes the regression RMSE 0.2 lower (`global_discount_total`), 1.4 higher (`commercial_zone`) and 1.2 higher (`warehouse`), and the classification accuracy 0.0002 lower, unchanged and 0.0005 higher [06 §9.1] |
+| `document_series`, `shipping_cost`, `invoice_count_current_purchase` | **excluded in classification** | `document_series`: repurchase rate ≈ 55% in every main category; `shipping_cost`: zero in 82% of rows, correlation 0.02; `invoice_count_current_purchase`: almost always one invoice (exploration §6.2–6.3). Putting them back changes classification accuracy by −0.0005, −0.0017 and −0.0014. They stay in regression: dropping `shipping_cost` as well makes the RMSE 1.9 higher and dropping `document_series` 0.2 lower (3/5 folds), too small to justify removing it; `invoice_count_current_purchase` was not tested there (its correlation with `spend_next_90d` is 0.09, the highest of the three) |
+| `cost`, `country_or_region`, `customer_since_before_records` | **excluded in regression** | `cost`: correlation with the target 0.002, at the level of `random_noise` (−0.004); putting it back makes the RMSE 1.1 higher on average (better on 1 of 5 folds). `country_or_region`: 94.4% of customers are in one country (exploration §8.1). In classification `cost` stays: dropping it as well changes accuracy by +0.0002 (3/5 folds) |
+| `is_first_purchase`, `has_gap_history` | **kept on purpose** (both tasks) | exact functions of `prior_purchase_count` (`== 0`, `>= 2`), so trees lose nothing. But first purchases are a segment of their own (exploration §9.2: 812 rows, 39% repurchase) and a linear or distance-based model cannot build the flag from the count. Dropping `has_gap_history` as well makes the regression RMSE 2.1 higher (better on 2 of 5 folds); dropping `is_first_purchase` as well changes the classification accuracy by +0.0002 (3/5 folds). To be confirmed on each final model |
+| `line_item_count`, `purchase_weekday`, `profile_completeness` (regression) | kept | dropping any of them as well makes the RMSE 0.4 to 2.1 higher on average (`line_item_count` 0.4, `profile_completeness` 1.0, `purchase_weekday` 2.1); `purchase_weekday` also has signal in the exploration (Saturday 50% repurchase, Monday 67%) |
+| automatic selection (`preprocessing.selection`: variance, L1, forest, k-best) | implemented, **off** | fitted inside the Pipeline on training rows only. None gives a gain that holds across folds and tasks [06 §9]: in classification L1 (`C=0.1`) and the forest-median selector are +0.0021 and +0.0010 with 20 and 18 of 35 columns; in regression `kbest` (59 to 68 higher), the forest-mean selector (12.4 higher, worse on every fold) and strong L1 are worse, and L1 with `alpha=1.0` is 9.3 lower with 36 of 44 columns, the same mean gain as the manual list |
 
 Every feature used is known at the moment of the purchase. The customer join adds no future information: every customer is found, and no purchase predates `customer_since_year`. **Final sets** (after the exclusions, `exclude_features` in `config.yaml`):
 * **classification:** 23 numeric + 3 categorical + 2 flags + 1 missing indicator = 29 model columns (35 before);
 * **regression:** 28 numeric + 7 categorical + 2 flags + 1 missing indicator = 38 model columns (44 before).
 
-The exclusions cost nothing: classification accuracy +0.0019 (below the former 2SE cutoff, 2/5 folds), regression RMSE 6.2 lower (4/5 folds, 2.6 standard errors). Around the final list, dropping any column that stays or putting back any excluded one makes the regression worse (RMSE 2.0 to 6.3) [06 §9.1]. The excluded columns are still computed (`prepare_table` does not drop them), so the analyses and ablations of notebook 06 can use them. The columns are removed when the recipe is built, by `drop_features()`.
+Removing the excluded columns does not cost accuracy or RMSE on these folds: classification +0.0024 (3/5 folds, 1 tie; 35 to 29 columns), regression 5.2 RMSE lower (4/5 folds; 44 to 38 columns). Neither has `consistent_gain`, so this supports parsimony, not an improvement. Around the final list, putting back an excluded column or dropping one that stays changes the result by at most 0.0017 accuracy or 2.1 RMSE, mostly for the worse [06 §9.1]. The excluded columns are still computed (`prepare_table` does not drop them), so the analyses and ablations of notebook 06 can use them. The columns are removed when the recipe is built, by `drop_features()`.
 
 ### 6. Outlier detection [04]
 
@@ -593,7 +595,7 @@ The main metric is accuracy for classification and RMSE for regression (`<task>.
 
 **Effect on the models** (temporal CV, regression):
 * Codes + exact recovery + island `"none"`: 0.4 RMSE behind the previous table (better on 3/5 folds). With the earlier, simpler imputation they were 1.5 RMSE ahead; the better imputation of notebook 03 now covers most of that.
-* Adding the two new features: 0.7 RMSE better (3/5 folds), below the former 2SE cutoff. The flag was excluded afterwards: it changes nothing measurable once `years_as_customer` is there [06 §9.1].
+* Adding the two new features: 0.7 RMSE better (3/5 folds). The flag was excluded afterwards: putting it back is 0.8 RMSE worse on average (2/5 folds better) [06 §9.1].
 * Municipality back-off: 1.1 RMSE worse → off.
 * Classification still doesn't use customer features: even cleaned, they cost logistic regression 0.008 accuracy (above the former 2SE cutoff).
 
@@ -603,7 +605,7 @@ The gain is **correctness**, not score: values recovered exactly instead of impu
 
 * Compare the preprocessed models with the week-2 baseline.
 * Confirm on each of the five final models (repeat notebook 06, sections 8, 9 and 9.1 with each model in `config.yaml`): the shared exclusions (`commercial_zone`, `warehouse`), the flags kept on purpose (`is_first_purchase`, `has_gap_history`) and the selection step.
-* Untested: month as a categorical or cyclic feature in classification (the exploration shows a strong, non-monotonic month effect, Cramér's V 0.18) and dropping `cost` in classification (+0.0017 accuracy, 3/5 folds, below the former 2SE cutoff).
+* Untested: month as a categorical or cyclic feature in classification (the exploration shows a strong, non-monotonic month effect, Cramér's V 0.18) and dropping `cost` in classification (+0.0002 accuracy, 3/5 folds).
 * Leakage demo: show the optimistic gap of fitting the scaler/encoder on all rows instead of per fold.
 * Run the hyperparameter tuning for the final models (`<task>.tuning.enabled: true`). It is implemented and tested, but off by default because nested temporal CV with 30 trials takes a while.
 * Once the final models are chosen: score the locked test set once (`test_set.evaluate: true`), then refit on every labelled row for the Kaggle submission (`refit_on_all_rows: true`).
@@ -615,6 +617,6 @@ The gain is **correctness**, not score: values recovered exactly instead of impu
 | Task | Model | Recipe | Validation score | Dummy |
 |---|---|---|---|---|
 | Classification | Logistic regression | 26 of the 32 original features (6 without signal, §5); median / most frequent; target encoding + standard scaling; `spend_365d` missing indicator; history fill, row limits, medians without structural zeros (§2.5, §2.7) | accuracy 0.710 | 0.553 |
-| Regression | Random forest (target in euros) | 28 of the 32 original features (4 without signal, §5) + date parts + cleaned customer table (geography codes, years as customer, profile completeness); median / `"Missing"`, `spend_365d` = count × mean; target encoding + min-max scaling; `spend_365d` missing indicator; history fill, row limits, medians without structural zeros (§2.5, §2.7) | RMSE 1936 (R² 0.34) | 2472 |
+| Regression | Random forest (target in euros) | 28 of the 32 original features (4 without signal, §5) + date parts + cleaned customer table (geography codes, years as customer, profile completeness); median / `"Missing"`, `spend_365d` = count × mean; target encoding + min-max scaling; `spend_365d` missing indicator; history fill, row limits, medians without structural zeros (§2.5, §2.7) | RMSE 1937 (see the refreshed figures at the top) | 2472 |
 
 The locked test set has not been scored yet. The fitted pipelines are in `models/` after `python main.py`.
