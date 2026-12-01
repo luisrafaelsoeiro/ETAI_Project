@@ -265,7 +265,8 @@ diagnostics:
   # purchase-time features (nb06 1, 8): only information known at the moment of the
   # purchase -- the date itself, and ratios of columns of the same row. All are computed so the
   # ablations of the notebook can be reproduced; a task uses one only when it lists it in
-  # `extra_numeric_features`. Used: the date parts (regression). Tested and rejected: every ratio,
+  # `extra_numeric_features`. Used: the date parts (regression) and active_windows (classification,
+  # nb06 13). Earlier ratio ablations rejected every ratio,
   # including tax_rate ... gap_variability (nb06 8: none helps both tasks; in classification no
   # feature improves the mean accuracy and purchase_rate is worse on all 5 folds). ticket_vs_usual had
   # a gain on 5/5 folds in regression in nb06 8 that nb06 12 (three seeds) did not reproduce
@@ -287,6 +288,20 @@ diagnostics:
     ticket_vs_usual: "(net_total + total_tax) / prior_mean_purchase_value"
     spend_trend: "spend_90d - (spend_180d - spend_90d)"
     gap_variability: "prior_std_gap_days / prior_mean_gap_days"
+    # nb06 13: number of nonempty disjoint historical windows (0--30, 31--90,
+    # 91--180, 181--365 days). Coverage proxy, not equal-length regularity.
+    # Missing, negative or inconsistent cumulative counts -> NaN, not zero.
+    active_windows:
+      expression: >-
+        1 * (purchase_count_30d > 0) +
+        1 * (purchase_count_90d > purchase_count_30d) +
+        1 * (purchase_count_180d > purchase_count_90d) +
+        1 * (purchase_count_365d > purchase_count_180d)
+      when: >-
+        (purchase_count_30d >= 0) &
+        (purchase_count_90d >= purchase_count_30d) &
+        (purchase_count_180d >= purchase_count_90d) &
+        (purchase_count_365d >= purchase_count_180d)
 
   # exact sums of other columns (100% of rows): gross_total = net_total + line + global
   # discounts; total_payable = net_total + total_tax
@@ -564,6 +579,10 @@ classification:
     encoder: target
     scaler: standard
     exclude_features: [document_series, shipping_cost, invoice_count_current_purchase]
+    # nb06 13: +0.0024 accuracy (Logistic Regression), +0.0031 (Extra Trees),
+    # with F1 and ROC-AUC gains in both; exploratory, not locked-test evidence.
+    # One common feature list for all classifiers; regression remains unchanged.
+    extra_numeric_features: [active_windows]
   # Working reference model; full nb05 model ranking awaits rerun under the corrected protocol.
   # types: dummy | logistic_regression | decision_tree | random_forest | gradient_boosting |
   #        hist_gradient_boosting | xgboost
