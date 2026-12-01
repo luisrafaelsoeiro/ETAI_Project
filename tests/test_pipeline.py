@@ -776,6 +776,41 @@ def test_customer_table_pipeline():
     assert since.iloc[2] == this_year, "the current year is valid"
 
 
+def test_active_windows_counts_disjoint_periods_and_preserves_missingness():
+    from src.cleaning import add_derived_features
+    spec = {"active_windows": config()["diagnostics"]["derived_features"]["active_windows"]}
+    columns = [f"purchase_count_{d}d" for d in (30, 90, 180, 365)]
+    rows = pd.DataFrame([[0, 0, 0, 0], [3, 3, 3, 3], [0, 2, 2, 5],
+                         [1, 2, 3, 4], [1, np.nan, 3, 4], [2, 1, 3, 4],
+                         [-1, 0, 0, 0], [0, 0, 0, 3]], columns=columns)
+    expected = [0, 1, 2, 4, np.nan, np.nan, np.nan, 1]
+    result = add_derived_features(rows, spec)
+    np.testing.assert_allclose(result["active_windows"], expected, equal_nan=True)
+    pd.testing.assert_frame_equal(rows, result[columns])
+    for index in rows.index:
+        single = add_derived_features(rows.loc[[index]], spec)
+        np.testing.assert_allclose(single["active_windows"], result.loc[[index], "active_windows"], equal_nan=True)
+
+
+def test_active_windows_is_common_to_classifiers_not_regression():
+    for task in TASKS:
+        prepared = task_data(task)
+        recipe = prepared["preprocessing_config"]
+        assert recipe["numeric_features"].count("active_windows") == (1 if task == "classification" else 0)
+        for split in ("X_dev", "X_kaggle"):
+            values = prepared[split]["active_windows"].dropna()
+            assert values.between(0, 4).all() and (values % 1 == 0).all()
+    # History may recover gaps/categories, but not the counts defining active_windows.
+    data = task_data("classification")
+    history = classification_pipeline().named_steps["history"]
+    X = data["X_dev"]
+    train, valid = next(iter(temporal_folds(data["extras_dev"][config()["data"]["date_column"]],
+                                            config()["cv"]["n_splits"], config()["cv"]["gap_days"])))
+    history.fit(X.iloc[train])
+    transformed = history.transform(X.iloc[valid])
+    pd.testing.assert_series_equal(transformed["active_windows"], X.iloc[valid]["active_windows"])
+
+
 if __name__ == "__main__":
     import warnings
     warnings.filterwarnings("ignore")
