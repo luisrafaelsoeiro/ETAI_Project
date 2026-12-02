@@ -265,8 +265,8 @@ diagnostics:
   # purchase-time features (nb06 1, 8): only information known at the moment of the
   # purchase -- the date itself, and ratios of columns of the same row. All are computed so the
   # ablations of the notebook can be reproduced; a task uses one only when it lists it in
-  # `extra_numeric_features`. Used: the date parts (regression) and active_windows (classification,
-  # nb06 13). Earlier ratio ablations rejected every ratio,
+  # `extra_numeric_features`. Used: the date parts (regression) and active_windows (both tasks,
+  # nb06 13–14). Earlier ratio ablations rejected every ratio,
   # including tax_rate ... gap_variability (nb06 8: none helps both tasks; in classification no
   # feature improves the mean accuracy and purchase_rate is worse on all 5 folds). ticket_vs_usual had
   # a gain on 5/5 folds in regression in nb06 8 that nb06 12 (three seeds) did not reproduce
@@ -581,7 +581,7 @@ classification:
     exclude_features: [document_series, shipping_cost, invoice_count_current_purchase]
     # nb06 13: +0.0024 accuracy (Logistic Regression), +0.0031 (Extra Trees),
     # with F1 and ROC-AUC gains in both; exploratory, not locked-test evidence.
-    # One common feature list for all classifiers; regression remains unchanged.
+    # One common feature list for all classifiers; section 14 also supports regression adoption.
     extra_numeric_features: [active_windows]
   # Working reference model; full nb05 model ranking awaits rerun under the corrected protocol.
   # types: dummy | logistic_regression | decision_tree | random_forest | gradient_boosting |
@@ -637,8 +637,10 @@ regression:
     scaler: minmax
     # Features retained from earlier nb06 comparisons; full ablations await rerun.
     # nb02 12: + profile completeness and "customer before the records"
+    # nb06 14: RMSE gain of 7.5595 (Ridge) and 1.0523 (Random Forest); small, exploratory.
+    # All regressors receive the same additional predictor.
     extra_numeric_features: [purchase_month, purchase_weekday, years_as_customer, profile_completeness,
-                             customer_since_before_records]
+                             customer_since_before_records, active_windows]
     extra_categorical_features: [country_or_region, commercial_region, island, municipality]
     # Provisional exclusions from nb06; current model-specific benefit is not established.
     # nb06 9.1: the 6 excluded columns (3 shared) take the model from 44 to 38 columns, RMSE 5.2 lower

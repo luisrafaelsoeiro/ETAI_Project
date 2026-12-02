@@ -792,11 +792,11 @@ def test_active_windows_counts_disjoint_periods_and_preserves_missingness():
         np.testing.assert_allclose(single["active_windows"], result.loc[[index], "active_windows"], equal_nan=True)
 
 
-def test_active_windows_is_common_to_classifiers_not_regression():
+def test_active_windows_is_common_to_both_tasks():
     for task in TASKS:
         prepared = task_data(task)
         recipe = prepared["preprocessing_config"]
-        assert recipe["numeric_features"].count("active_windows") == (1 if task == "classification" else 0)
+        assert recipe["numeric_features"].count("active_windows") == 1
         for split in ("X_dev", "X_kaggle"):
             values = prepared[split]["active_windows"].dropna()
             assert values.between(0, 4).all() and (values % 1 == 0).all()
