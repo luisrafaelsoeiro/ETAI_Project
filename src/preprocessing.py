@@ -31,6 +31,8 @@ from sklearn.preprocessing import (
 )
 from category_encoders import CountEncoder
 
+from src.outliers import build_anomaly_step
+
 
 def split_features_target(df: pd.DataFrame, data_config: dict, target: str):
     """
@@ -108,6 +110,13 @@ def task_preprocessing_config(config: dict, task: str) -> dict:
         if unknown:
             raise ValueError(f"exclude_features {unknown} are not in the feature lists of the {task} recipe")
         merged = drop_features(merged, excluded)
+    past_labels = config[task].get("past_labels") or {}
+    if past_labels.get("use", False):
+        # made inside the pipeline by PastLabelFeatures; numeric, imputed like the others
+        from src.history import PAST_LABEL_FEATURES
+        merged["numeric_features"] = merged["numeric_features"] + PAST_LABEL_FEATURES
+        merged["past_labels"] = {"key": config["data"]["group_column"], "date_column": config["data"]["date_column"],
+                                 "horizon_days": past_labels.get("horizon_days", 90)}
     if config["diagnostics"].get("customer_history", {}).get("use", False):
         if config["test_set"].get("strategy", "temporal") != "temporal":
             raise ValueError("Fold-local history requires temporal splits; disable history for random-split diagnostics.")
@@ -153,15 +162,22 @@ def drop_features(recipe: dict, names) -> dict:
 _SCALERS = {"none": "passthrough", "standard": StandardScaler, "minmax": MinMaxScaler, "robust": RobustScaler}
 
 
-# Each entry takes a random_state (only the target encoder uses it). sklearn's TargetEncoder
+# Each entry takes a random_state (only the target encoders use it). sklearn's TargetEncoder
 # cross-fits during fit -- a training row is encoded with category means from the OTHER
 # internal folds, never its own label -- and with target_type="auto" it works for both the
 # binary (classification) and the continuous (regression) target.
+# Time audit (nb11 3): the internal folds only change how TRAINING rows are encoded; a
+# validation row is encoded from the training labels, never a validation label, so the
+# shuffle is not a time leak. "target_blocked" (contiguous time blocks on the date-ordered
+# development rows) was measured and is worse for both tasks: shuffled folds give training
+# encodings like the ones seen at prediction time (from all training periods), blocked folds
+# leave the row's own period out.
 _ENCODERS = {
     "onehot": lambda seed: OneHotEncoder(handle_unknown="ignore", sparse_output=False),
     "ordinal": lambda seed: OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=-1),
     "count": lambda seed: CountEncoder(handle_unknown=0, handle_missing=0),
     "target": lambda seed: TargetEncoder(target_type="auto", cv=5, shuffle=True, random_state=seed),
+    "target_blocked": lambda seed: TargetEncoder(target_type="auto", cv=5, shuffle=False),
 }
 
 
@@ -424,8 +440,9 @@ def build_preprocessor(preprocessing_config: dict) -> ColumnTransformer:
     Numeric: `RowBoundedImputer` (impute -- "median" / "mean" / "constant" directly, "knn" /
     "iterative" in scaled space so distances / regressions are not dominated by the
     large-valued columns -- then keep imputed values within their row's limits,
-    `imputation.row_bounds`), optional numeric transform, then scale. All formulas/bounds
-    run in original units. Categorical: impute, group rare categories, encode.
+    `imputation.row_bounds`), optional numeric transform, then scale, then the optional
+    anomaly score (`preprocessing.anomaly`: one more column, `anomaly_score`). All
+    formulas/bounds run in original units. Categorical: impute, group rare categories, encode.
     Indicators: `MissingIndicator` on the raw (not yet imputed) MNAR/MAR columns.
     """
     check_feature_lists(preprocessing_config)
@@ -440,7 +457,7 @@ def build_preprocessor(preprocessing_config: dict) -> ColumnTransformer:
     encoder = _ENCODERS[preprocessing_config["encoder"]](preprocessing_config.get("random_state"))
 
     scale_before_imputing = imputation.get("numeric_strategy", "median") in ("knn", "iterative") and scaler != "passthrough"
-    numeric_pipeline = Pipeline([
+    numeric_steps = [
         ("impute", RowBoundedImputer(
             _numeric_imputer(imputation), list(numeric_features), imputation.get("row_bounds", {}),
             scaler=clone(scaler) if scale_before_imputing else None,
@@ -450,7 +467,13 @@ def build_preprocessor(preprocessing_config: dict) -> ColumnTransformer:
         ("outlier_transform", clone(preprocessing_config["numeric_transform"])
          if preprocessing_config.get("numeric_transform") is not None else "passthrough"),
         ("scale", scaler),
-    ])
+    ]
+    # optional anomaly score (`preprocessing.anomaly`, notebook 04 section 11): one more column,
+    # learned from the scaled numeric block of the training rows; `method: none` adds no step
+    anomaly = build_anomaly_step(preprocessing_config.get("anomaly"), preprocessing_config.get("random_state"))
+    if anomaly is not None:
+        numeric_steps.append(("anomaly", anomaly))
+    numeric_pipeline = Pipeline(numeric_steps)
 
     categorical_pipeline = Pipeline([
         ("impute", build_categorical_imputer(imputation, categorical_features)),

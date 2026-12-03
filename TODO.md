@@ -4,8 +4,8 @@ Status on 2026-11-25. Branch `classification-modelling` now includes the latest 
 
 ## 1. Classification (this branch)
 
-- [ ] **Re-run notebook 07 end to end** on the merged code (nb06 final feature lists). Replace every *"Conclusion pending rerun"* placeholder (sections 2.1, 3, 5, 6, 11) with conclusions read from the new outputs, using the descriptive fold-by-fold rule (the 2SE rule is withdrawn).
-- [ ] **Put the chosen model into `config.yaml`**: nb07 selects tuned logistic regression (`C = 0.024`, `class_weight: balanced`), but the config still has the untuned `{max_iter: 2000}`. Confirm after the rerun, then update `classification.model.params`.
+- [x] **Re-run notebook 07 end to end** on the merged code (nb06 final feature lists). Done 2026-12-03 under the 2026-12-02 protocol; every conclusion rewritten from the new outputs with the descriptive fold-by-fold rule.
+- [ ] **Put the chosen model into `config.yaml`**: nb07 selects tuned logistic regression (`C = 0.0128`, `class_weight: balanced`; 2026-12-03 rerun), but the config still has the untuned `{max_iter: 2000}`. The tuned settings are only +0.0005 nested accuracy, and balanced weights shift the probabilities, so decide this together with the threshold item below. SVM now ties logistic regression on one fold and wins the other four (nested 0.719 vs 0.712).
 - [ ] Decide the **classification threshold** for the Kaggle file (0.5 with `class_weight: balanced` predicts only 48.6 % returners against a 60 % rate in the latest period; see nb07 §7).
 - [ ] Confirm the **column exclusions** on the final model (nb07 §2.1 / nb06 §8–9.1): the 6 excluded columns and `is_first_purchase`.
 - [ ] Test the cheap fixes listed in nb07 §11: log transform or cap of `prior_mean_gap_days`, month as a categorical or cyclic feature, dropping `cost`.
@@ -47,3 +47,79 @@ Status on 2026-11-25. Branch `classification-modelling` now includes the latest 
 - [ ] Dashboard: build it on `data/dashboard/*.csv`.
 - [ ] Client interface for single new purchases (today `predict.py` takes a CSV).
 - [ ] Final report / presentation: drivers of return (nb07 §10) and of spend (nb08 §9), business value of the threshold (nb07 §7).
+
+## 7. Time-dependent data (gaps found against `13_time_dependent_data.ipynb`)
+
+Done on 2026-12-02. Evidence: [notebook 11](notebooks/11_time_dependent_checks.ipynb); protocol changes: [evaluation corrections §4–8](docs/evaluation_corrections.md). The question to ask of every split, fill, feature and label: *at the moment of the prediction, could we have known this?*
+
+### 7.1 Validation design
+
+- [x] **Walk-forward over the retraining cadence.** `walk_forward_folds` / `walk_forward_predictions` + `walk_forward` in config.yaml. Monthly, quarterly, half-yearly and one-off retraining over the last 18 development months all score the same (accuracy 0.719–0.723), so one model for test.csv is fine. The drift is a quarterly swing (0.41–0.60), not a trend. Threshold 0.5 holds for the configured model; the balanced tuned model under-predicts returners (see §1 threshold item).
+- [x] **Feature lists as a learned step.** Classification: in-CV selection reproduces the exclusions' gain. Regression: it does not (€3.3 RMSE, read as an upper bound). The limitation is stated in the README; the lists are unchanged.
+
+### 7.2 Customer history
+
+- [x] **Gap rows as history.** New default `customer_history.policy: frozen`, `lookahead_days: 90`. Correct by nb13 §2; effect ≈ 0 (accuracy +0.0005).
+- [x] **Growing history.** Available as `policy: growing`; effect ≈ 0, and it would give CV more context than test.csv may use, so it is not the default.
+
+### 7.3 Fitted preprocessing
+
+- [x] **Hidden shuffles.** The target encoder's shuffled cross-fitting is **not** a time leak (validation rows are encoded from training labels only), and blocked folds are worse (−0.006 accuracy, 4/5 folds), so `target` is kept and `target_blocked` added. Development rows are now kept in date order. No other learned step shuffles; the SVM `probability=True` and HistGradientBoosting early-stopping caveats are documented.
+
+### 7.4 Feature engineering
+
+- [x] **Past-label features.** `PastLabelFeatures` (`classification.past_labels`), only labels already known 90 days before the row. No gain (−0.005 / −0.003 accuracy), so it is off.
+- [x] **Time and customer features in classification.** Calendar parts added to `date_features` (quarter, month sin/cos, month end, December). None helps the classifier, and neither do the customer-table features; the recipe is unchanged.
+- [x] **Customer-table snapshot audit.** `clientes.csv` is a 2026 snapshot. The registration year is consistent with every first purchase, and profile completeness shows no link to future activity. Geography is assumed stable (stated in the README).
+
+### 7.5 Evaluation and reporting
+
+- [x] **What each leak was worth.** nb11 §7: the future feature (+0.022 ROC-AUC) is the red flag; shuffled folds, no gap and a future fill barely move this data; past labels without the horizon shift *lower* the score (train/serve mismatch).
+- [x] **Red-flag rule and checklist** added to the README methodology ("Time-dependent data").
+- [ ] Rerun notebook 08 and `python main.py` under the 2026-12-02 protocol (notebooks 04 and 07 rerun 2026-12-03), and refresh the README Results table (configured pipelines now: accuracy 0.711, RMSE €1935).
+
+## 8. Anomaly detection (gaps found against `12_outliers.ipynb`)
+
+**Already covered by [notebook 04](notebooks/04_outlier_detection.ipynb):**
+- invalid vs extreme: the consistency rules turn impossible values into `NaN` (§2);
+- removing rows from training only, per fold, with 8 detectors (§9): none improves on every fold, and IQR removal hurts the regression;
+- capping and `log1p`: `Winsorizer` / `SkewLog1p` in `src/outliers.py`, available through the `outlier_transform` slot, which is off (§8).
+
+**Missing:** the anomaly score as a **feature** (the course's `AnomalyScore`). Removal also runs only in a manual fold loop, not as a pipeline step.
+
+### 8.1 `AnomalyScore` step
+
+Done on 2026-12-03.
+
+- [x] `AnomalyScore` in `src/outliers.py`, next to `SkewLog1p` / `Winsorizer`:
+  - Isolation Forest score = `-score_samples`;
+  - LOF with `novelty=True`, and `fit_transform` returns `negative_outlier_factor_` for the training rows;
+  - `get_feature_names_out` appends `anomaly_score`;
+  - no `contamination`: the continuous score is kept.
+- [x] Config `preprocessing.anomaly: {method: none, n_neighbors: 20, random_state: 42}`, overridable in `<task>.preprocessing.anomaly`. **Placed as the last step of the numeric branch** of `build_preprocessor()` (after scaling) instead of after `prep` in `build_pipeline()`. So the detector sees only the scaled numeric block, and `prep.get_feature_names_out()` returns `numeric__anomaly_score` with no extra code in nb07 (SHAP, LIME, importance).
+- [x] **Columns the detector sees:** only the scaled numeric block. Target encodings are cross-fitted on training rows only, and the 0/1 flags distort distances.
+- [x] **LOF `n_neighbors` rule** (nb04 §11.2): the largest group of identical rows in the scaled numeric block is **2** (the money columns are continuous), and LOF doesn't explode for any k = 5 / 10 / 20 / 50. k = 20 is kept.
+- [x] Downstream: save/load and prediction checked in the test; `main.py` records the anomaly method in the scoreboard row and table.
+- [x] Test `test_anomaly_score_appends_one_column_fitted_on_training_rows_only`: one more column, scoring doesn't refit, LOF training rows use `negative_outlier_factor_`, new rows can be scored, the step is named in the numeric branch, `method: none` adds no step, and the pipeline survives joblib. 40/40 tests pass.
+
+### 8.2 Does the score help?
+
+Done on 2026-12-03 (nb04 §11, nb07 §2.2). **Verdict: no consistent gain; `anomaly.method: none`.**
+
+- [x] **Descriptive check** (nb04 §11.4): the Isolation Forest top 5 % return at 0.877 vs 0.532, but 210 of those 252 purchases have 20+ previous purchases, and the score correlates 0.43–0.58 with activity. It mostly re-measures "very active customer". LOF carries little target signal (0.508 vs 0.552).
+- [x] **Ablation**, 5 temporal folds, seeds averaged within folds:
+  - Classification, logistic regression: Isolation Forest −0.0006 (1/5), LOF +0.0024 (3/5).
+  - nb07 §2.2, untuned: forest (Isolation Forest −0.0041 on every fold; LOF +0.0019, 4/5), XGBoost (Isolation Forest +0.0036, 4/5; LOF unstable), SVM (accuracy unchanged).
+  - Regression, random forest: Isolation Forest −€3.60 (2/5), **LOF −€9.75 RMSE (4/5)**.
+- [x] Recorded in nb04 §11–12 and the final decision, nb07 §2.2 and summary, `docs/preprocessing_decisions.md` §9 and the `config.yaml` comment.
+- [ ] **Regression follow-up:** re-test `anomaly: {method: lof}` with the tuned regressors in nb08, the only candidate left.
+- [ ] **Guess first** (course step): write the pre-run guess and the outcome in the README.
+
+### 8.3 Other options (only if 8.2 or nb04 makes them worth it)
+
+- [ ] **Train-only removal as a pipeline step:** an `imblearn` `FunctionSampler` inside an `imblearn.pipeline.Pipeline`, so `main.py` and nested tuning can use it.
+  - Check that it works with `CustomerHistoryFiller` and save/load, and add `imbalanced-learn` to `requirements.txt`.
+  - Candidates from nb04 §9: classification LOF / k-NN distance (+0.0024 / +0.0026, mixed folds); regression Isolation Forest (+€21.6, 3/5 folds).
+- [ ] **Re-run nb04's removal detectors (§9) after the real preprocessor**, as nb12 does. Today they see median-imputed, `RobustScaler`-scaled numeric columns, without the history fill or row bounds. (The §11 anomaly score already uses the real preprocessor.)
+- [ ] **Capping:** nothing new to build. Revisit only together with the `prior_mean_gap_days` log/cap item in §1 (`log1p` +0.0065 accuracy, 4/5 folds).
+- [ ] **Tune `prep__numeric__anomaly__n_neighbors`** (lower limit above the largest identical group, which is 2), only if LOF survives the nb08 re-test.

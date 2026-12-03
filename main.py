@@ -84,7 +84,8 @@ def run_task(config: dict, task: str, run: str) -> None:
     untuned = fold_scores[f"validation_{metric}"].mean()
     print(f"\nTemporal CV ({len(folds)} folds), default hyperparameters:  {metric} = {untuned:.4f} "
           f"± {fold_scores[f'validation_{metric}'].std(ddof=1):.4f}   (no-model floor: {floor:.4f})")
-    report += (f"Encoder: {prep_cfg['encoder']}   scaler: {prep_cfg['scaler']}   "
+    anomaly = (prep_cfg.get("anomaly") or {}).get("method", "none")
+    report += (f"Encoder: {prep_cfg['encoder']}   scaler: {prep_cfg['scaler']}   anomaly score: {anomaly}   "
                f"imputation: {prep_cfg['imputation']}\n"
                f"Hyperparameters from config.yaml: {model_cfg.get('params')}\n\n"
                + cv_report(fold_scores, metrics, metric, "Temporal cross-validation (default hyperparameters)", higher)
@@ -127,15 +128,16 @@ def run_task(config: dict, task: str, run: str) -> None:
     # 5. Scoreboard --------------------------------------------------------------------------
     validation = final_scores[f"validation_{metric}"]
     row = {"run": run, "task": task, "model": model_cfg["type"], "tuned": bool(study),
-           "encoder": prep_cfg["encoder"], "scaler": prep_cfg["scaler"],
+           "encoder": prep_cfg["encoder"], "scaler": prep_cfg["scaler"], "anomaly": anomaly,
            "params": str(model_cfg.get("params")), "tuned_params": str(study.best_params) if study else "",
            "metric": metric, "mean": validation.mean(), "std": validation.std(ddof=1),
            "untuned": untuned, "floor": floor,
            **{f"fold_{i}": score for i, score in enumerate(validation, start=1)}}
     runs = save_scores(output.get("scoreboard", "results/runs.csv"), row)
     board = (runs[runs["task"] == task]
+             .assign(anomaly=lambda r: r["anomaly"].fillna("none"))     # runs saved before the column existed
              .sort_values("mean", ascending=not higher)
-             [["run", "model", "tuned", "encoder", "scaler", "mean", "std", "untuned", "floor"]]
+             [["run", "model", "tuned", "encoder", "scaler", "anomaly", "mean", "std", "untuned", "floor"]]
              .rename(columns={"mean": metric}).head(10)
              .to_string(index=False, float_format=lambda v: f"{v:.4f}"))
     print(f"\nScoreboard ({task}, best first)\n{board}")
