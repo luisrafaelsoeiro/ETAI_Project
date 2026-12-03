@@ -3,6 +3,7 @@ Evaluation shared by both tasks, on the development set only (the locked test se
 enters any function here):
 
   - temporal cross-validation folds (expanding window, with a gap);
+  - walk-forward folds (calendar blocks as long as the retraining interval, with a gap);
   - cross-validated scoring of a full Pipeline on several metrics, with out-of-fold
     predictions for the reports;
   - the encoder x scaler comparison and other preprocessing comparisons on the same folds;
@@ -17,6 +18,7 @@ import warnings
 
 import numpy as np
 import pandas as pd
+from sklearn.base import clone
 from sklearn.exceptions import ConvergenceWarning
 from sklearn.model_selection import cross_validate
 
@@ -62,6 +64,61 @@ def temporal_folds(dates: pd.Series, n_splits: int, gap_days: int = 0):
         if len(train):
             folds.append((np.sort(train), np.sort(validation)))
     return folds
+
+
+def recent_window_start(dates: pd.Series, months: int) -> pd.Timestamp:
+    """First day of the most recent `months` calendar months of `dates` (the last, possibly
+    partial, month included): the start of a walk-forward window."""
+    last = pd.Timestamp(pd.to_datetime(dates).max()).to_period("M")
+    return (last - (months - 1)).to_timestamp()
+
+
+def walk_forward_folds(dates: pd.Series, window_start, retrain_months: int, gap_days: int = 0,
+                       window_end=None):
+    """
+    Walk-forward validation (nb13 §3): the window [window_start, window_end] is cut into
+    consecutive blocks of `retrain_months` calendar months, and each block is predicted by a
+    model trained on EVERY row dated before (block start - `gap_days`). One block = one
+    retraining: "retrain every n months, then use the model unchanged until the next one".
+    A block at least as long as the window is "trained once" (Kaggle: one model for the 18
+    months of test.csv).
+
+    Unlike `temporal_folds`, the blocks are calendar periods, not equal row counts, so their
+    length matches a real retraining cadence. Returns [(train_positions, validation_positions)],
+    usable as `cv=`; a block without rows or without training rows is skipped.
+    """
+    values = pd.to_datetime(pd.Series(dates)).to_numpy()
+    start = pd.Timestamp(window_start)
+    end = pd.Timestamp(window_end) if window_end is not None else pd.Timestamp(values.max())
+    if retrain_months < 1:
+        raise ValueError("retrain_months must be at least 1.")
+    folds, block_start = [], start
+    while block_start <= end:
+        block_end = block_start + pd.DateOffset(months=retrain_months)
+        in_block = (values >= np.datetime64(block_start)) & (values < np.datetime64(block_end))
+        validation = np.where(in_block & (values <= np.datetime64(end)))[0]
+        train = np.where(values < np.datetime64(block_start - pd.Timedelta(days=gap_days)))[0]
+        if len(validation) and len(train):
+            folds.append((train, validation))
+        block_start = block_end
+    return folds
+
+
+def walk_forward_predictions(pipeline, X, y, folds, predict) -> pd.DataFrame:
+    """
+    Fits a fresh copy of `pipeline` per walk-forward block (`walk_forward_folds`) and predicts
+    that block's rows. Returns one row per validated row (index = X's index): `block` (the
+    block number, in date order) and `prediction` (`predict(model, X)`, e.g. a probability).
+    Pool the rows to score the whole window; group by `block` for the per-period picture.
+    """
+    parts = []
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", ConvergenceWarning)
+        for block, (train, validation) in enumerate(folds):
+            model = clone(pipeline).fit(X.iloc[train], y.iloc[train])
+            parts.append(pd.DataFrame({"block": block, "prediction": predict(model, X.iloc[validation])},
+                                      index=X.index[validation]))
+    return pd.concat(parts)
 
 
 def cross_validate_with_oof(pipeline, X, y, folds, scoring: dict, predict=None):

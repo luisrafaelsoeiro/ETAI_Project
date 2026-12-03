@@ -123,11 +123,19 @@ _DATE_PARTS = {
     "month": lambda d: d.dt.month,
     "quarter": lambda d: d.dt.quarter,
     "weekday": lambda d: d.dt.weekday,
+    # month on a circle: December (12) and January (1) are neighbours, not 11 apart
+    "month_sin": lambda d: np.sin(2 * np.pi * (d.dt.month - 1) / 12),
+    "month_cos": lambda d: np.cos(2 * np.pi * (d.dt.month - 1) / 12),
+    # the last 7 days of the month (paydays, month-end ordering); NaN date -> NaN
+    "month_end": lambda d: (d.dt.days_in_month - d.dt.day < 7).astype("float64").where(d.notna()),
+    # December: the holiday season
+    "holiday_season": lambda d: (d.dt.month == 12).astype("float64").where(d.notna()),
 }
 
 
 def add_date_features(df: pd.DataFrame, date_column: str, parts: list) -> pd.DataFrame:
-    """`purchase_month`, `purchase_weekday`, ... -- known at the moment of the purchase."""
+    """`purchase_month`, `purchase_weekday`, ... -- the date itself, so known at the moment of
+    the purchase (nb13 §7 calendar ideas)."""
     out = df.copy()
     for part in parts:
         out[f"purchase_{part}"] = _DATE_PARTS[part](out[date_column])

@@ -8,6 +8,7 @@ from sklearn.ensemble import (
 )
 from sklearn.linear_model import LogisticRegression
 from sklearn.neighbors import KNeighborsClassifier
+from sklearn.svm import SVC
 from sklearn.tree import DecisionTreeClassifier
 from xgboost import XGBClassifier
 
@@ -19,6 +20,8 @@ _MODELS = {
     "decision_tree": DecisionTreeClassifier,
     "random_forest": RandomForestClassifier,
     "extra_trees": ExtraTreesClassifier,
+    # support vector machine; needs `probability: true` for predict_proba (ROC-AUC, Brier, thresholds)
+    "svm": SVC,
     "gradient_boosting": GradientBoostingClassifier,
     "hist_gradient_boosting": HistGradientBoostingClassifier,
     "xgboost": XGBClassifier,

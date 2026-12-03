@@ -190,6 +190,48 @@ def test_numeric_transforms_follow_original_unit_imputation_and_fit_only_trainin
     assert cap.upper_limits_[3] == 85., "prediction must not relearn quantiles"
 
 
+def test_anomaly_score_appends_one_column_fitted_on_training_rows_only():
+    from src.outliers import AnomalyScore, build_anomaly_step
+    rng = np.random.default_rng(0)
+    train, query = rng.normal(size=(200, 4)), rng.normal(size=(5, 4))
+    forest = AnomalyScore("isolation_forest", random_state=0)
+    out = forest.fit_transform(train)
+    assert out.shape == (200, 5) and np.allclose(out[:, :4], train), "features are kept, one column added"
+    assert np.allclose(forest.transform(query)[:, -1], -forest.detector_.score_samples(query))
+    trees = forest.detector_.estimators_
+    forest.transform(query * 100)
+    assert forest.detector_.estimators_ is trees, "scoring must not refit the detector"
+    lof = AnomalyScore("lof", n_neighbors=20)
+    assert np.allclose(lof.fit_transform(train)[:, -1], -lof.detector_.negative_outlier_factor_), \
+        "training rows get their proper LOF, not themselves as a neighbour"
+    assert lof.transform(query).shape == (5, 5), "novelty=True: new rows can be scored"
+    assert list(lof.get_feature_names_out(["a", "b", "c", "d"]))[-1] == "anomaly_score"
+    assert build_anomaly_step({"method": "none"}) is None and build_anomaly_step(None) is None
+    try:
+        build_anomaly_step({"method": "dbscan"})
+        raise AssertionError("an unknown method must raise")
+    except ValueError:
+        pass
+
+    # in the real recipe: last step of the numeric branch, named, saved and reloaded with the pipeline
+    data = task_data("classification")
+    recipe = {**data["preprocessing_config"], "anomaly": {"method": "isolation_forest", "random_state": 0}}
+    model = TASKS["classification"].model.build_model(config()["classification"]["model"])
+    pipeline = build_pipeline(recipe, model).fit(data["X_dev"].iloc[:1500], data["y_dev"].iloc[:1500])
+    prep = pipeline.named_steps["prep"]
+    names = list(prep.get_feature_names_out())
+    assert "numeric__anomaly_score" in names
+    assert list(prep.named_transformers_["numeric"].named_steps)[-1] == "anomaly"
+    plain = build_pipeline(data["preprocessing_config"], model)
+    assert "anomaly" not in plain.named_steps["prep"].transformers[0][1].named_steps, "method none adds no step"
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "anomaly.joblib"
+        joblib.dump(pipeline, path)
+        loaded = joblib.load(path)
+    rows = data["X_test"].head(20)
+    assert np.allclose(loaded.predict_proba(rows), pipeline.predict_proba(rows))
+
+
 def test_paired_comparisons_are_descriptive_and_directional():
     from src.evaluate import paired_comparison
     mixed = paired_comparison([1., 4., 3.], [2., 2., 2.])
@@ -717,7 +759,9 @@ def test_tuning_and_nested_cv_run_on_temporal_folds():
     def record_fit(estimator, X, y=None):
         fitted = original_fit(estimator, X, y)
         seen.add((len(X), fitted.cutoff_))
-        assert fitted.history_.purchase_date.le(fitted.cutoff_).all()
+        lookahead = pd.Timedelta(days=cfg["diagnostics"]["customer_history"].get("lookahead_days", 0))
+        assert fitted.history_end_ == fitted.cutoff_ + lookahead, "frozen history ends lookahead_days after training"
+        assert fitted.history_.purchase_date.le(fitted.history_end_).all()
         assert not set(cfg["data"]["target_columns"]) & set(fitted.history_.columns)
         return fitted
     with patch.object(CustomerHistoryFiller, "fit", record_fit):
@@ -774,6 +818,96 @@ def test_customer_table_pipeline():
     assert pd.isna(since.iloc[0]), "future registration year must become NaN"
     assert pd.isna(since.iloc[1]), "absurd registration year must become NaN"
     assert since.iloc[2] == this_year, "the current year is valid"
+
+
+# ---------------------------------------------------------------- time-dependent data (nb11)
+def test_walk_forward_blocks_train_only_before_each_block_minus_the_gap():
+    from src.evaluate import recent_window_start, walk_forward_folds
+    dates = pd.Series(pd.date_range("2020-01-01", "2021-12-31", freq="5D"))
+    start = recent_window_start(dates, 6)
+    assert start == pd.Timestamp("2021-07-01")
+    for months, expected_blocks in [(1, 6), (3, 2), (6, 1), (12, 1)]:
+        folds = walk_forward_folds(dates, start, months, gap_days=90)
+        assert len(folds) == expected_blocks
+        validated = np.concatenate([v for _, v in folds])
+        assert sorted(validated) == list(np.where(dates >= start)[0]), "every window row predicted exactly once"
+        for train, validation in folds:
+            first = dates.iloc[validation].min()
+            assert dates.iloc[train].max() < first - pd.Timedelta(days=90), "train ends before the gap"
+            assert dates.iloc[validation].max() < first + pd.DateOffset(months=months)
+    assert "at least 1" in expect_error(walk_forward_folds, dates, start, 0)
+
+
+def test_history_policies_reach_the_gap_rows_or_the_whole_past_never_the_future():
+    from unittest.mock import patch
+    from src.history import CustomerHistoryFiller
+    dates = pd.to_datetime(["2020-01-01", "2020-03-01", "2020-05-01", "2020-07-01"])
+    source = pd.DataFrame({"id": range(4), "customer_id": [1] * 4, "purchase_date": dates,
+                           "prior_purchase_count": range(4), "payment_type": ["A", "B", "C", "D"]})
+    def cfg(**rules):
+        history = {"use": True, "key": "customer_id", "date_column": "purchase_date",
+                   "order_column": "prior_purchase_count", "last_observed_columns": ["payment_type"], **rules}
+        return {"data": {"train_path": "mock.csv", "id_column": "id"}, "diagnostics": {"customer_history": history}}
+    train = source.iloc[[0]]                                      # trained up to 2020-01-01
+    query = source.iloc[[3]].assign(payment_type=np.nan)          # 2020-07-01, category missing
+    with patch("src.history.load_data", return_value=source), patch("src.history.prepare_table", return_value=(source, None)):
+        frozen = CustomerHistoryFiller(cfg(policy="frozen", lookahead_days=0)).fit(train)
+        assert frozen.transform(query).payment_type.iloc[0] == "A"
+        gap = CustomerHistoryFiller(cfg(policy="frozen", lookahead_days=70)).fit(train)
+        assert set(gap.history_.id) == {0, 1}, "the gap row (2020-03-01) is history, 2020-05-01 is not"
+        assert gap.transform(query).payment_type.iloc[0] == "B"
+        growing = CustomerHistoryFiller(cfg(policy="growing")).fit(train)
+        assert growing.history_end_ is None and growing.transform(query).payment_type.iloc[0] == "C"
+        assert growing.transform(source.iloc[[0]].assign(payment_type=np.nan)).payment_type.isna().all(),             "even the whole file never fills a row from a later purchase"
+        assert "Unknown customer_history policy" in expect_error(CustomerHistoryFiller(cfg(policy="online")).fit, train)
+
+
+def test_past_label_features_use_only_labels_already_known():
+    from src.history import PastLabelFeatures
+    day = pd.Timestamp("2024-01-01")
+    train = pd.DataFrame({"customer_id": [1, 1, 1, 2], "purchase_date": [day, day + pd.Timedelta(days=30),
+                          day + pd.Timedelta(days=200), day]})
+    labels = pd.Series([1, 0, 1, 1])
+    step = PastLabelFeatures(horizon_days=90).fit(train, labels)
+    out = step.transform(train)
+    # row 0 / 1: nothing closed yet; row 2 (day 200): labels of day 0 and day 30 closed (< day 110)
+    assert out.past_labelled_purchases.tolist() == [0, 0, 2, 0]
+    assert out.past_return_rate.iloc[2] == 0.5 and out.past_return_rate.iloc[[0, 1, 3]].isna().all()
+    query = pd.DataFrame({"customer_id": [1, 1, 3], "purchase_date": [day + pd.Timedelta(days=d) for d in (119, 121, 500)]})
+    known = step.transform(query)
+    assert known.past_labelled_purchases.tolist() == [1, 2, 0], "the day-30 label is known only after day 120"
+    assert list(step.get_feature_names_out(["customer_id", "purchase_date"]))[-2:] == ["past_labelled_purchases", "past_return_rate"]
+    # inside a pipeline the labels come from the training rows of the fold only
+    cfg = copy.deepcopy(config())
+    cfg["classification"]["past_labels"] = {"use": True, "horizon_days": 90}
+    recipe = task_preprocessing_config(cfg, "classification")
+    assert {"past_labelled_purchases", "past_return_rate"} <= set(recipe["numeric_features"])
+    data = task_data("classification")
+    pipeline = build_pipeline(recipe, TASKS["classification"].model.build_model(cfg["classification"]["model"]))
+    fitted = pipeline.fit(data["X_dev"].iloc[:2000], data["y_dev"].iloc[:2000])
+    assert fitted.named_steps["past_labels"].labels_["_count"].sum() > 0
+    assert len(fitted.named_steps["past_labels"].labels_) <= 2000
+
+
+def test_development_rows_are_in_date_order_and_both_target_encoders_exist():
+    from sklearn.preprocessing import TargetEncoder
+    cfg = config()
+    for task in TASKS:
+        dates = task_data(task)["extras_dev"][cfg["data"]["date_column"]]
+        assert dates.is_monotonic_increasing, "positions follow time (contiguous blocks for target_blocked)"
+        recipe = task_data(task)["preprocessing_config"]
+        for name, shuffled in [("target", True), ("target_blocked", False)]:
+            encoder = build_preprocessor({**recipe, "encoder": name}).transformers[1][1].named_steps["encode"]
+            assert isinstance(encoder, TargetEncoder) and encoder.shuffle is shuffled
+
+
+def test_calendar_parts_are_computed_from_the_purchase_date_only():
+    from src.cleaning import add_date_features
+    frame = pd.DataFrame({"purchase_date": pd.to_datetime(["2024-12-28", "2024-01-03", None])})
+    out = add_date_features(frame, "purchase_date", ["month_sin", "month_cos", "month_end", "holiday_season", "quarter"])
+    assert out.purchase_month_end.tolist()[:2] == [1.0, 0.0] and out.purchase_holiday_season.tolist()[:2] == [1.0, 0.0]
+    assert np.isclose(out.purchase_month_cos.iloc[1], 1.0) and np.isclose(out.purchase_month_sin.iloc[1], 0.0)
+    assert out.iloc[2][["purchase_month_end", "purchase_holiday_season"]].isna().all()
 
 
 if __name__ == "__main__":
