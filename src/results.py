@@ -70,3 +70,23 @@ def save_predictions(path: str, ids, predictions, id_column: str, target: str,
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     submission.to_csv(path, index=False)
     return submission
+
+
+def save_conditional_spend(path, classification, regression, id_column, return_column, spend_column):
+    """Write spend only for predicted returners, aligned by unique purchase ID."""
+    if set(classification[id_column]) != set(regression[id_column]):
+        raise ValueError("Classification and regression must cover the same purchase IDs.")
+    combined = classification[[id_column, return_column]].merge(
+        regression[[id_column, spend_column]], on=id_column, how="left", validate="one_to_one", sort=False,
+    )
+    if combined[id_column].isna().any():
+        raise ValueError("Purchase IDs cannot be missing.")
+    if not combined[return_column].isin([0, 1]).all():
+        raise ValueError("Return predictions must be binary.")
+    spend = combined[spend_column]
+    if not np.isfinite(spend).all() or spend.lt(0).any():
+        raise ValueError("Spend predictions must be finite and non-negative.")
+    result = combined.loc[combined[return_column].eq(1), [id_column, return_column, spend_column]]
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    result.to_csv(path, index=False)
+    return result

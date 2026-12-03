@@ -8,6 +8,8 @@
 
 **Refreshed recipe comparisons — 2026-11-16:** the 32 encoder/scaler recipes and expanded KNN sensitivity test are executed. Classification minmax has the best grid mean but loses three folds; KNN k=3 improves four and ties one. Ridge target + minmax leads its grid. Regression KNN gains are tiny, while removing the spend estimate is a candidate for model-specific assessment. Defaults remain references; see [scope, results and evidence](docs/recipe_comparisons.md).
 
+**Regression results — 2026-12-03.** The delivery recipe is a 300-tree Random Forest with purchase-time predictors. Its mean development RMSE is **€1,987.56**. On the previously observed temporal holdout, RMSE is **€2,534.66**, MAE **€1,327.48** and R² **0.402**. The [regression notebook](notebooks/08_regression_modelling.ipynb) shows the comparison and explanations. The classifier in this branch remains the configured reference.
+
 **Why these preprocessing choices?** See the [decision register](docs/preprocessing_decisions.md) for each rule or modelling hypothesis, alternatives, numerical evidence, provisional decisions and comparisons still awaiting execution. Data definitions and empirical modelling choices have different justifications.
 
 ## Project Overview
@@ -50,17 +52,40 @@ The project is divided into several main objectives:
 
 ## How to Run
 
+Windows PowerShell:
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+```
+
+macOS or Linux:
+
 ```bash
 python -m venv .venv
-.venv\Scripts\activate                  # Windows; macOS/Linux: source .venv/bin/activate
-pip install -r requirements.txt
+source .venv/bin/activate
+python -m pip install -r requirements.txt
 ```
 
 ```bash
-python main.py                          # both tasks: classification, then regression
+python main.py                          # evaluate and train both configured tasks
+python main.py --refit-on-all-rows      # train the delivery models on all eligible labelled rows
 python main.py --task classification    # or: --task regression
-python tests/test_pipeline.py           # 34 automated checks of the pipeline (or: python -m pytest tests)
+python tests/test_pipeline.py           # 43 automated checks of the pipeline
 ```
+
+Predict with the saved models:
+
+```bash
+python predict.py data/raw/test.csv results/purchase_predictions.csv --submissions-dir results/replayed
+python -c "import pandas as pd; pd.read_csv('data/raw/test.csv', nrows=1).to_csv('results/one_purchase.csv', index=False)"
+python predict.py results/one_purchase.csv results/one_prediction.csv --single
+```
+
+With both tasks, the per-purchase output gives the return probability, return decision, expected spend
+conditional on return, and `expected_spend_eur` (probability times conditional spend, with zero spend on
+non-return). A new purchase uses the same columns as `test.csv`.
 
 The notebooks in `notebooks/` run with the same environment and find the project root themselves. The shared preprocessing workflow is 01–06. [08 Regression modelling](notebooks/08_regression_modelling.ipynb) compares regressors and analyses conditional spend. See the [regression notebook review](docs/regression_notebook_review.md) for results and replay instructions. The dashboard export is in [07 Dashboard export](notebooks/07_dashboard_export.ipynb).
 
@@ -72,7 +97,8 @@ The notebooks in `notebooks/` run with the same environment and find the project
 4. **Cross-validate** the configured pipeline (preprocessing + model) on 5 expanding-window temporal folds, against a dummy floor, on every configured metric. The out-of-fold predictions feed the report.
 5. **Optional tuning:** Optuna with nested temporal cross-validation.
 6. **Refit** the selected pipeline on all development rows, and add a row to the scoreboard.
-7. **Optional, only for the final chosen models:** evaluate once on the locked test set.
+7. **Optional, after model selection:** report on the historical holdout. For delivery, `--refit-on-all-rows`
+   refits on every eligible labelled purchase, including gap rows.
 8. **Save** the fitted pipeline, reload it, and check that the reloaded copy predicts identically. Then write the test.csv predictions and the full run report.
 
 | Output | Content |
@@ -80,7 +106,8 @@ The notebooks in `notebooks/` run with the same environment and find the project
 | `results/runs.csv` | scoreboard: one row per run and task (model, recipe, CV mean ± std, per-fold scores, untuned score, dummy floor) |
 | `results/<task>_<model>_<run>.txt` | full report: validation summary, per-fold scores, overfitting gap, tuning, out-of-fold report (confusion matrix / errors by spend band), locked-test report when enabled |
 | `results/predictions/classification.csv` | test.csv predictions in the Kaggle format (`ID`, `repeat_purchase_90d`), checked against `sample_submission.csv` |
-| `results/predictions/regression.csv` | test.csv predictions (`ID`, `spend_next_90d`) |
+| `results/predictions/regression.csv` | conditional spend for predicted returners (`ID`, `repeat_purchase_90d`, `spend_next_90d`), created when both tasks run |
+| `results/predictions/regression_all_purchases.csv` | conditional spend for every input purchase, useful for regression-only runs |
 | `models/<task>_pipeline.joblib` | fitted pipeline (preprocessing + model), ready for `src/pipeline.py` → `load_pipeline()` / `predict_new_records()` |
 
 `results/` and `models/` are generated and git-ignored.
@@ -95,7 +122,8 @@ The notebooks in `notebooks/` run with the same environment and find the project
 | change the recipe | `<task>.preprocessing` (encoder, scaler, imputation, extra features) or the shared `preprocessing` section |
 | exclude columns | `exclude_features` in the shared `preprocessing` section (both tasks) or in `<task>.preprocessing` (that task only). A dropped column takes with it the imputation settings that read it, and a name that is not in the task's feature lists is an error |
 | add a feature-selection step | `preprocessing.selection`: `method: none` (default) \| `variance` \| `l1` \| `forest` \| `kbest`. It sits between the recipe and the model and is fitted on the training rows of each fold only |
-| score the locked test set (final models only) | `test_set.evaluate: true`, plus `refit_on_all_rows: true` to refit on every labelled row afterwards |
+| report on the historical holdout after selection | `test_set.evaluate: true` |
+| train delivery models on all eligible labels | `--refit-on-all-rows` or `test_set.refit_on_all_rows: true` |
 
 ---
 
@@ -149,7 +177,7 @@ ETAI_Project/
 │   └── evaluate.py                 # metrics (SCORING), error reports by spend band
 │
 ├── tests/
-│   └── test_pipeline.py            # 34 checks: feature lists, indicators, leakage, cleaning, schema, selection step, exclusions,
+│   └── test_pipeline.py            # 43 checks: feature lists, indicators, leakage, cleaning, schema, selection step, exclusions,
 │                                   # placeholders, save/load/predict, tuning, Kaggle format, customer table,
 │                                   # exact recoveries, customer-history fill, row limits, column estimates
 │
@@ -605,16 +633,16 @@ The gain is **correctness**, not score: values recovered exactly instead of impu
 * Confirm on each of the five final models (repeat notebook 06, sections 8, 9 and 9.1 with each model in `config.yaml`): the shared exclusions (`commercial_zone`, `warehouse`), the flags kept on purpose (`is_first_purchase`, `has_gap_history`) and the selection step.
 * Untested: month as a categorical or cyclic feature in classification (the exploration shows a strong, non-monotonic month effect, Cramér's V 0.18) and dropping `cost` in classification (+0.0002 accuracy, 3/5 folds).
 * Leakage demo: show the optimistic gap of fitting the scaler/encoder on all rows instead of per fold.
-* Run the hyperparameter tuning for the final models (`<task>.tuning.enabled: true`). It is implemented and tested, but off by default because nested temporal CV with 30 trials takes a while.
-* Once the final models are chosen: score the locked test set once (`test_set.evaluate: true`), then refit on every labelled row for the Kaggle submission (`refit_on_all_rows: true`).
+* Close the classification model and threshold after integrating the classification branch. The regression tuning comparison is recorded in notebook 08, and the delivery run uses the selected fixed parameters.
+* Report the chosen recipes on the previously observed temporal holdout when needed (`test_set.evaluate: true`). For delivery, use `--refit-on-all-rows` to fit from every eligible labelled purchase.
 
 ---
 
-## Best Model (development set, temporal CV)
+## Configured models (development set, temporal CV)
 
 | Task | Model | Recipe | Validation score | Dummy |
 |---|---|---|---|---|
-| Classification | Logistic regression | 26 of the 32 original features (6 without signal, §5); median / most frequent; target encoding + standard scaling; `spend_365d` missing indicator; history fill, row limits, medians without structural zeros (§2.5, §2.7) | accuracy 0.710 | 0.553 |
-| Regression | Random forest (target in euros) | 28 of the 32 original features (4 without signal, §5) + date parts + cleaned customer table (geography codes, years as customer, profile completeness); median / `"Missing"`, `spend_365d` = count × mean; target encoding + min-max scaling; `spend_365d` missing indicator; history fill, row limits, medians without structural zeros (§2.5, §2.7) | RMSE 1937 (see the refreshed figures at the top) | 2472 |
+| Classification | Logistic regression (reference) | Target encoding, standard scaling, median / most frequent, frozen history | accuracy 0.7112 | 0.5530 |
+| Regression | Random Forest (300 trees, EUR target) | Purchase-time recipe with frozen history, target encoding, min-max scaling and median / explicit missing backstops | RMSE €1,987.56 | €2,471.55 |
 
-The locked test set has not been scored yet. The fitted pipelines are in `models/` after `python main.py`.
+Earlier modelling runs scored the temporal holdout. Use the development folds for model selection and report holdout results as historical evidence. The fitted pipelines are in `models/` after `python main.py`.

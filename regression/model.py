@@ -7,8 +7,20 @@ from sklearn.compose import TransformedTargetRegressor
 from sklearn.dummy import DummyRegressor
 from sklearn.ensemble import GradientBoostingRegressor, HistGradientBoostingRegressor, RandomForestRegressor
 from sklearn.linear_model import Ridge
+from sklearn.pipeline import Pipeline
 from sklearn.tree import DecisionTreeRegressor
 from xgboost import XGBRegressor
+
+
+class SpendPipeline(Pipeline):
+    """Keep predictions in the support of the EUR target, including in sklearn scoring."""
+
+    def predict(self, X, **params):
+        return np.maximum(self.predict_unbounded(X, **params), 0.0)
+
+    def predict_unbounded(self, X, **params):
+        """Expose the underlying predictions for the clipping audit."""
+        return super().predict(X, **params)
 
 _MODELS = {
     # always predicts the training mean -- the floor every real model must beat

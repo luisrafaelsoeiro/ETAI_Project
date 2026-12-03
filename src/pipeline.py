@@ -14,16 +14,17 @@ from pathlib import Path
 
 import joblib
 import pandas as pd
-from sklearn.base import is_classifier
+from sklearn.base import is_classifier, is_regressor
 from sklearn.pipeline import Pipeline
 
+from regression.model import SpendPipeline
 from src.cleaning import drop_training_rows, prepare_table
 from src.data import load_data, report_placeholders, validate_customer_ids
 from src.preprocessing import (
     build_preprocessor, build_selector, check_feature_lists, split_dev_test, task_preprocessing_config,
 )
 from src.tasks import get_task
-from src.history import CustomerHistoryFiller
+from src.history import PAST_LABEL_FEATURES, CustomerHistoryFiller, PastLabelFeatures
 
 
 def build_pipeline(preprocessing_config: dict, model) -> Pipeline:
@@ -34,12 +35,16 @@ def build_pipeline(preprocessing_config: dict, model) -> Pipeline:
     steps = []
     if preprocessing_config.get("customer_history") is not None:
         steps.append(("history", CustomerHistoryFiller(preprocessing_config["customer_history"])))
+    if preprocessing_config.get("past_labels") is not None:
+        # the customer's own labels, once known (`<task>.past_labels`): adds PAST_LABEL_FEATURES
+        steps.append(("past_labels", PastLabelFeatures(**preprocessing_config["past_labels"])))
     steps.append(("prep", build_preprocessor(preprocessing_config)))
     selector = build_selector(preprocessing_config.get("selection"), is_classifier(model),
                               preprocessing_config.get("random_state"))
     if selector is not None:
         steps.append(("select", selector))
-    return Pipeline(steps + [("model", model)])
+    pipeline_type = SpendPipeline if is_regressor(model) else Pipeline
+    return pipeline_type(steps + [("model", model)])
 
 
 def prepare_task_data(config: dict, task: str) -> dict:
@@ -47,6 +52,7 @@ def prepare_task_data(config: dict, task: str) -> dict:
     Loads, validates and cleans train.csv and test.csv for one task, then sets the locked
     temporal test set aside. Nothing is fitted here. Returns a dict with:
       - X_dev / y_dev / extras_dev: the development set (everything we learn and choose on);
+      - X_labelled / y_labelled: all eligible training rows, for the delivery refit after selection;
       - X_test / y_test / extras_test: the locked test set;
       - X_kaggle / extras_kaggle / kaggle_raw: test.csv (no target), every row kept;
       - preprocessing_config: the task's recipe (shared section + `<task>.preprocessing`);
@@ -73,6 +79,9 @@ def prepare_task_data(config: dict, task: str) -> dict:
     customer_report = validate_customer_ids(train, clientes, data_cfg)
     train, row_report = drop_training_rows(train, diag_cfg, data_cfg["id_column"], config.get("customers"))
     train = task_package.preprocessing.select_training_rows(train, config)
+    # Date order (then id): positions follow time, so an internal split without shuffling
+    # (e.g. encoder "target_blocked") cuts contiguous time blocks (nb11 3).
+    train = train.sort_values([data_cfg["date_column"], data_cfg["id_column"]], kind="mergesort")
     X, y, extras = task_package.preprocessing.prepare_features(train, config)
     X_dev, X_test, y_dev, y_test, extras_dev, extras_test = split_dev_test(
         X, y, extras, config["test_set"], data_cfg["date_column"],
@@ -82,10 +91,13 @@ def prepare_task_data(config: dict, task: str) -> dict:
     X_kaggle, _, extras_kaggle = task_package.preprocessing.prepare_features(kaggle, config)
     if len(X_kaggle) != len(kaggle_raw):
         raise AssertionError("test.csv lost rows -- every id needs a prediction.")
-    check_feature_lists(prep_cfg, X_dev.columns)              # every listed feature exists, no overlaps
+    # every listed feature exists (or is made inside the pipeline), no overlaps
+    made_in_pipeline = PAST_LABEL_FEATURES if prep_cfg.get("past_labels") is not None else []
+    check_feature_lists(prep_cfg, list(X_dev.columns) + made_in_pipeline)
 
     return {
         "task": task, "preprocessing_config": prep_cfg,
+        "X_labelled": X, "y_labelled": y,
         "X_dev": X_dev, "y_dev": y_dev, "extras_dev": extras_dev,
         "X_test": X_test, "y_test": y_test, "extras_test": extras_test,
         "X_kaggle": X_kaggle, "extras_kaggle": extras_kaggle, "kaggle_raw": kaggle_raw, "clientes": clientes,

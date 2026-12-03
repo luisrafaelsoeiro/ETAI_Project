@@ -244,12 +244,17 @@ diagnostics:
   # gaps filled from the SAME customer's earlier purchases (`fill_from_customer_history`,
   # nb03 7). Past purchases only, never a later one and never a target.
   # CustomerHistoryFiller runs INSIDE each fitted pipeline. Source: prepared train.csv
-  # predictors up to that fit's last training date (also for inner CV and holdout).
-  # Embargo/validation/query rows cannot supply values; regression may use earlier
-  # non-returners/unlabelled purchases as predictor-only context. Loaded models retain
-  # the frozen source; query batches never enlarge it. Remaining gaps go to the imputers.
+  # predictors (also for inner CV and holdout); query batches never enlarge it, so test.csv
+  # rows use train.csv only. Regression may use earlier non-returners/unlabelled purchases as
+  # predictor-only context. Loaded models retain their source. Remaining gaps go to the imputers.
   customer_history:
     use: true
+    # how far the source reaches (nb11 2): frozen = up to the last training date + lookahead_days;
+    # growing = all of train.csv (each row uses its whole past, incl. earlier validation rows).
+    # lookahead_days = cv.gap_days: observed predictors in the gap can supply earlier history.
+    # Their labels are outside training. History stays frozen for validation and prediction.
+    policy: frozen
+    lookahead_days: 90
     key: customer_id
     date_column: purchase_date
     order_column: prior_purchase_count
@@ -265,11 +270,13 @@ diagnostics:
   # purchase-time features (nb06 1, 8): only information known at the moment of the
   # purchase -- the date itself, and ratios of columns of the same row. All are computed so the
   # ablations of the notebook can be reproduced; a task uses one only when it lists it in
-  # `extra_numeric_features`. Used: the date parts (regression). Tested and rejected: every ratio,
+  # `extra_numeric_features`. The reference regression recipe uses month and weekday.
+  # active_windows is available for a separate comparison (nb06 13–14).
+  # Earlier ratio ablations rejected every ratio,
   # including tax_rate ... gap_variability (nb06 8: none helps both tasks; in classification no
   # feature improves the mean accuracy and purchase_rate is worse on all 5 folds). ticket_vs_usual had
   # a gain on 5/5 folds in regression in nb06 8 that nb06 12 (three seeds) did not reproduce
-  date_features: [month, weekday]
+  date_features: [month, weekday, quarter, month_sin, month_cos, month_end, holiday_season]
   derived_features:
     margin: "net_total - cost"
     margin_rate: "(net_total - cost) / net_total"
@@ -287,6 +294,20 @@ diagnostics:
     ticket_vs_usual: "(net_total + total_tax) / prior_mean_purchase_value"
     spend_trend: "spend_90d - (spend_180d - spend_90d)"
     gap_variability: "prior_std_gap_days / prior_mean_gap_days"
+    # nb06 13: number of nonempty disjoint historical windows (0--30, 31--90,
+    # 91--180, 181--365 days). Coverage proxy, not equal-length regularity.
+    # Missing, negative or inconsistent cumulative counts -> NaN, not zero.
+    active_windows:
+      expression: >-
+        1 * (purchase_count_30d > 0) +
+        1 * (purchase_count_90d > purchase_count_30d) +
+        1 * (purchase_count_180d > purchase_count_90d) +
+        1 * (purchase_count_365d > purchase_count_180d)
+      when: >-
+        (purchase_count_30d >= 0) &
+        (purchase_count_90d >= purchase_count_30d) &
+        (purchase_count_180d >= purchase_count_90d) &
+        (purchase_count_365d >= purchase_count_180d)
 
   # exact sums of other columns (100% of rows): gross_total = net_total + line + global
   # discounts; total_payable = net_total + total_tax
@@ -415,12 +436,21 @@ test_set:
   gap_days: 90             # dev rows whose 90-day label window reaches into the test period are left out
   random_state: 42         # only used by strategy "stratified"
   evaluate: false          # true ONLY for the final chosen models: scores the locked test set once
-  refit_on_all_rows: false # with evaluate: true, refit on development + locked test rows afterwards
+  refit_on_all_rows: false # delivery only: refit on every eligible labelled row after evaluation
                            # (the saved model and the test.csv predictions then use every labelled row)
 
 # cross-validation inside the development set: expanding-window temporal folds
 cv:
   n_splits: 5
+  gap_days: 90
+
+# walk-forward check of the retraining cadence (nb11 1, nb13 3): the most recent
+# `window_months` of the development set are predicted block by block, each block by a model
+# retrained on everything before it (minus the gap). 18 months = the span of test.csv, which
+# one model predicts (Kaggle: "trained once"); 1 / 3 / 6 = monthly, quarterly, half-yearly
+walk_forward:
+  window_months: 18
+  retrain_every_months: [1, 3, 6, 18]
   gap_days: 90
 
 # ---------------------------------------------------------------------------------------------
@@ -517,7 +547,9 @@ preprocessing:
   # tasks (nb06 1.2): the target encoder already shrinks rare categories
   rare_category_min_count: 0
   # shared default; each task overrides it. Refreshed encoder/scaler grid: nb05 2.
-  encoder: target                     # onehot | ordinal | count | target
+  encoder: target                     # onehot | ordinal | count | target | target_blocked
+                                      # (target cross-fits on shuffled internal folds: not a time
+                                      # leak, and better than contiguous blocks -- nb11 3)
   scaler: robust                      # none | standard | minmax | robust
   # columns removed from the feature lists of BOTH tasks: no signal (mutual information below the
   # shuffled-target noise floor, importance ~0; the exploration finds them dominated by one category).
@@ -535,6 +567,12 @@ preprocessing:
   #           kbest     [k]             -> the k columns with the highest mutual information with the target
   # a task can override the whole block in `<task>.preprocessing.selection`
   selection: {method: none}
+  # optional anomaly score (src/outliers.py -> AnomalyScore, nb04 11): appends `anomaly_score`
+  # to the scaled numeric block, fitted on the training rows of each fold; rows are never removed.
+  #   method: none | isolation_forest | lof
+  #   n_neighbors: lof only; must exceed the largest group of identical rows (nb04 11.2)
+  # a task can override the whole block in `<task>.preprocessing.anomaly`
+  anomaly: {method: none, n_neighbors: 20, random_state: 42}
   random_state: 42
 
 # ---------------------------------------------------------------------------------------------
@@ -616,17 +654,11 @@ regression:
   preprocessing:
     encoder: target
     scaler: minmax
-    # Features retained from earlier nb06 comparisons; full ablations await rerun.
-    # nb02 12: + profile completeness and "customer before the records"
-    extra_numeric_features: [purchase_month, purchase_weekday, years_as_customer, profile_completeness,
-                             customer_since_before_records]
-    extra_categorical_features: [country_or_region, commercial_region, island, municipality]
-    # Provisional exclusions from nb06; current model-specific benefit is not established.
-    # nb06 9.1: the 6 excluded columns (3 shared) take the model from 44 to 38 columns, RMSE 5.2 lower
-    # (4/5 folds; descriptive). `line_item_count`, `profile_completeness`, `purchase_weekday`,
-    # `shipping_cost` and `has_gap_history` stay: dropping any of them as well makes the RMSE 0.4 to 2.1
-    # higher. `has_gap_history` represents prior_purchase_count >= 2 explicitly.
-    exclude_features: [cost, country_or_region, customer_since_before_records]
+    # Use purchase-time inputs. Mutable geography and completeness come from a later snapshot.
+    extra_numeric_features: [purchase_month, purchase_weekday, years_as_customer, customer_since_before_records]
+    extra_categorical_features: []
+    exclude_features: [cost, customer_since_before_records]
+    anomaly: {method: none}
     # Explicit "Missing" represents an unknown category. Refreshed nb03 4/15 comparisons
     # support retaining this policy provisionally; they do not prove it optimal.
     imputation:
@@ -638,13 +670,14 @@ regression:
       # Reconstruction of masked observed values alone does not establish predictive gain.
       column_imputers:
         spend_365d: {strategy: formula, expression: "purchase_count_365d * prior_mean_purchase_value"}
-  # Working reference forest and untransformed target; nb05 full comparisons await rerun.
-  # target_transform: none | log1p (assess errors back in euros).
-  # types: dummy | ridge | decision_tree | random_forest | gradient_boosting |
-  #        hist_gradient_boosting | xgboost
+  # Fixed from the December temporal comparison (notebook 08).
   model:
     type: random_forest
-    params: {n_estimators: 300, min_samples_leaf: 5, n_jobs: -1, random_state: 42}
+    params:
+      n_estimators: 300
+      min_samples_leaf: 5
+      n_jobs: -1
+      random_state: 42
     target_transform: none
   tuning:
     enabled: false

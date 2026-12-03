@@ -22,7 +22,7 @@ SCORING = {
 
 
 def predict_for_report(model, X) -> np.ndarray:
-    """Predicted spend in euros. """
+    """Predicted spend in euros, including for older persisted estimators."""
     return np.clip(np.asarray(model.predict(X), dtype=float), 0.0, None)
 
 def regression_metrics(y_true, y_pred) -> dict:
@@ -65,5 +65,5 @@ def oof_report(y_true, oof_prediction: pd.Series) -> str:
 
 
 def holdout_report(y_true, y_pred) -> str:
-    """The same report on the locked test set, evaluated once."""
-    return _prediction_report(y_true, y_pred, "Locked test set, evaluated once")
+    """Report the chosen pipeline on the previously observed temporal holdout."""
+    return _prediction_report(y_true, y_pred, "Historical temporal holdout")
