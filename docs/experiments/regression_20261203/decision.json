@@ -1,0 +1,97 @@
+{
+  "model": "random_forest",
+  "variant": "purchase_time",
+  "feature_recipe": "purchase_time",
+  "params": {
+    "n_estimators": 300,
+    "min_samples_leaf": 5,
+    "n_jobs": -1,
+    "random_state": 42
+  },
+  "tuned_params": {
+    "random_forest": {
+      "n_estimators": 409,
+      "max_depth": 8,
+      "min_samples_leaf": 18,
+      "max_features": "log2"
+    },
+    "hist_gradient_boosting": {
+      "max_iter": 340,
+      "learning_rate": 0.020589728197687916,
+      "max_leaf_nodes": 6,
+      "min_samples_leaf": 9
+    },
+    "xgboost": {
+      "n_estimators": 372,
+      "learning_rate": 0.028180680291847244,
+      "max_depth": 1,
+      "subsample": 0.8421165132560784,
+      "colsample_bytree": 0.7200762468698007
+    }
+  },
+  "inner_splits": 2,
+  "trials": 8,
+  "seed": 42,
+  "shortlist": [
+    "random_forest",
+    "hist_gradient_boosting",
+    "xgboost"
+  ],
+  "development_rows": 2659,
+  "folds": [
+    {
+      "fold": 1,
+      "train_rows": 383,
+      "validation_rows": 443,
+      "train_end": "2017-01-30",
+      "validation_start": "2017-05-03",
+      "validation_end": "2018-06-01"
+    },
+    {
+      "fold": 2,
+      "train_rows": 817,
+      "validation_rows": 443,
+      "train_end": "2018-03-03",
+      "validation_start": "2018-06-03",
+      "validation_end": "2019-09-07"
+    },
+    {
+      "fold": 3,
+      "train_rows": 1227,
+      "validation_rows": 443,
+      "train_end": "2019-06-08",
+      "validation_start": "2019-09-07",
+      "validation_end": "2020-11-02"
+    },
+    {
+      "fold": 4,
+      "train_rows": 1675,
+      "validation_rows": 443,
+      "train_end": "2020-08-02",
+      "validation_start": "2020-11-02",
+      "validation_end": "2021-11-13"
+    },
+    {
+      "fold": 5,
+      "train_rows": 2096,
+      "validation_rows": 443,
+      "train_end": "2021-08-14",
+      "validation_start": "2021-11-13",
+      "validation_end": "2023-03-21"
+    }
+  ],
+  "gap_days": 90,
+  "holdout_scored": false,
+  "settings_sha256": "937801abf6203dab540ca2d2c4191335b9b1222eaf1ae272166af74902ea26ac",
+  "versions": {
+    "pandas": "2.3.3",
+    "numpy": "2.4.6",
+    "scikit-learn": "1.7.2",
+    "xgboost": "3.2.0",
+    "optuna": "5.1.0"
+  },
+  "data_sha256": {
+    "train_path": "e8598a3402d81ce72966a4585dde79483be779be25542daf47d7a28fa7adc5a5",
+    "clientes_path": "a2728544cd85f83859ab164199c65bc16601384f8f687e84a76d37409f255740"
+  }
+}

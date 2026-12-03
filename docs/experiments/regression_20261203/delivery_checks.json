@@ -1,0 +1,15 @@
+{
+  "kaggle_rows": 986,
+  "regression_rows": 603,
+  "replay_matches_training_exports": true,
+  "single_known_and_new_match_batch": true,
+  "standalone_regression_windows": {
+    "eligible_refit_rows": 3425,
+    "batch_rows": 986,
+    "standalone_replay_matches_training_export": true,
+    "single_record_checks": 2,
+    "single_predictions_match_batch": true,
+    "mean_cv_rmse_eur": 1987.5581703098946,
+    "historical_holdout_rmse_eur_rounded": 2534.66
+  }
+}

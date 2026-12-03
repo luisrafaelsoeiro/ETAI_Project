@@ -1,0 +1,23 @@
+{
+  "scope": "Previously observed temporal holdout, actual returners with observed spend",
+  "n_rows": 685,
+  "model": {
+    "type": "random_forest",
+    "params": {
+      "n_estimators": 300,
+      "min_samples_leaf": 5,
+      "n_jobs": -1,
+      "random_state": 42
+    },
+    "target_transform": "none"
+  },
+  "method": "TreeSHAP (values in EUR)",
+  "global_rows": 128,
+  "max_additivity_error_eur": 5.275069270282984e-11,
+  "shap_version": "0.51.0",
+  "rmse": 2534.662884011438,
+  "mae": 1327.4787253064148,
+  "median_ae": 738.4361262977733,
+  "r2": 0.40181783579480057,
+  "bias": -50.33155787763957
+}

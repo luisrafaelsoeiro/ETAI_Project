@@ -1,5 +1,26 @@
 # Regression notebook review
 
+## Regression selection — 2026-12-03
+
+The comparison uses the same purchase-time inputs for all six regressors and the mean baseline, on five development folds (2,659 rows, minimum gap 91 days). The notebook reads the dated results. Replay from raw inputs with these commands.
+
+```bash
+python -m regression.experiment
+python -m regression.explain
+```
+
+The first command compares the models and feature variants and runs a seeded, eight-trial nested search on the shortlist. The second evaluates and explains the fixed configuration on the previously observed holdout. Outputs go to `results/regression_experiment`.
+
+The forest with the later customer snapshot scored €1,934.80 mean fold RMSE. Dropping mutable geography and profile completeness raised this to €1,987.56. That is still the lowest RMSE among the six models. Histogram Gradient Boosting had the lowest MAE (€1,273.71 versus €1,287.89 for the forest). Using the median directly for annual-spend gaps lowered the forest's RMSE by €3.31 (three of five folds) and increased MAE by €3.01. We kept the current formula and fallback. LOF and `active_windows` did not pass the adoption screen, and the nested search did not improve RMSE. The final model uses 300 trees and a minimum leaf size of five.
+
+The historical holdout contains 685 actual returners with an observed amount. RMSE is €2,534.66, MAE €1,327.48 and R² 0.402. On development, the top spend quartile has mean signed bias of −€2,391.50. Prior screening used the same development periods, and the historical holdout was already observed in November.
+
+A Windows terminal replay reproduced the development and holdout metrics, refitted on all 3,425 eligible training purchases and matched 986 predictions from the saved model, including two purchases independently replayed as one-row files. The [delivery checks](experiments/regression_20261203/delivery_checks.json) also record the earlier combined run with the reference classifier.
+
+See the [model and fold record](experiments/regression_20261203/decision.json), [mean scores](experiments/regression_20261203/summary.csv), [fold scores](experiments/regression_20261203/fold_scores.csv) and [historical holdout results](experiments/regression_20261203/historical_holdout.json).
+
+## Historical review
+
 The notebook, regression implementation and evidence come from `data-exploration` at `54a5165`. This branch uses `data-preprocessing` at `25f87b6` as its base. The evidence records retain their original branch and commit for provenance.
 
 ## Results and execution scope
@@ -12,10 +33,10 @@ Fresh execution covered setup/helpers, the labelled mean-metric plot, permutatio
 
 The largest mean MAE increases concern annual, 90-day and 180-day spending; annual-spend importance varies substantially across folds. These are model-reliance diagnostics, not causal effects or a completed feature-selection decision.
 
-The published run had already scored the holdout. That result is archived in the evidence JSON and is not an unseen test. The refreshed prediction cell respects `test_set.evaluate: false` and did not score it. A future full Run All will rerun tuning; scoring remains governed by configuration.
+The published run had already scored the holdout. That result is archived in the evidence JSON and is not an unseen test. The refreshed November prediction cell respected `test_set.evaluate: false`.
 
 ## Evidence and replay
 
-Evidence: [execution record](experiments/mines_notebook_review_20261117/execution_record.json), [published aggregates](experiments/mines_notebook_review_20261117/recorded_regression_results.json), [fold importance](experiments/mines_notebook_review_20261117/permutation_by_fold.csv), [importance summary](experiments/mines_notebook_review_20261117/permutation_summary.csv). The execution record includes runtime versions, data/config fingerprints and artifact hashes. Published aggregates are loaded for section-only replay only while the recorded data/config fingerprints match; this check does not establish equivalence of other environments or code revisions.
+Evidence: [execution record](experiments/mines_notebook_review_20261117/execution_record.json), [published aggregates](experiments/mines_notebook_review_20261117/recorded_regression_results.json), [fold importance](experiments/mines_notebook_review_20261117/permutation_by_fold.csv), [importance summary](experiments/mines_notebook_review_20261117/permutation_summary.csv). The execution record includes runtime versions, data/config fingerprints and artifact hashes. These records describe the November pipeline. Their configuration fingerprint is historical.
 
-To replay the diagnostics in [notebook 08](../notebooks/08_regression_modelling.ipynb), run setup, helpers, the mean-metric plot, importance and spend-driver cells, then guarded prediction. Run the whole notebook to refresh the candidate and nested-tuning comparisons.
+The original diagnostic replay is available in revision `2f4c455`. The current [notebook 08](../notebooks/08_regression_modelling.ipynb) reads the December evidence.

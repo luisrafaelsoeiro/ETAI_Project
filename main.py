@@ -26,7 +26,7 @@ from src.evaluate import (
     cross_validate_pipeline, cross_validate_with_oof, cv_report, greater_is_better, select_scoring, temporal_folds,
 )
 from src.pipeline import build_pipeline, load_pipeline, predict_new_records, prepare_task_data, save_pipeline
-from src.results import save_predictions, save_run, save_scores
+from src.results import save_conditional_spend, save_predictions, save_run, save_scores
 from src.tasks import TASKS, get_task
 from src.tuning import nested_cross_validate, nested_cv_report, tune_pipeline, tuning_report
 
@@ -53,7 +53,7 @@ def validation_summary(data: dict) -> str:
             f"test.csv rows: {len(data['X_kaggle'])}")
 
 
-def run_task(config: dict, task: str, run: str) -> None:
+def run_task(config: dict, task: str, run: str) -> pd.DataFrame:
     task_cfg, package = config[task], get_task(task)
     model_cfg = task_cfg["model"]
     metrics, metric = task_cfg["metrics"], task_cfg["selection_metric"]
@@ -147,10 +147,10 @@ def run_task(config: dict, task: str, run: str) -> None:
             data["y_test"], package.evaluate.predict_for_report(final_model, data["X_test"]))
         print("\n" + holdout)
         report += "\n" + holdout
-        if config["test_set"].get("refit_on_all_rows", False):
-            final_model = final_pipeline.fit(pd.concat([X_dev, data["X_test"]]), pd.concat([y_dev, data["y_test"]]))
-            refit = f"Refit on all {len(X_dev) + len(data['X_test'])} labelled rows (development + locked test)."
-            report += refit + "\n"
+    if config["test_set"].get("refit_on_all_rows", False):
+        final_model = final_pipeline.fit(data["X_labelled"], data["y_labelled"])
+        refit = f"Delivery refit on all {len(data['X_labelled'])} eligible labelled rows, including the gap."
+        report += refit + "\n"
 
     # 7. Save the fitted pipeline, reload it, predict test.csv -----------------------------
     model_path = save_pipeline(final_model, Path(output.get("models_dir", "models")) / f"{task}_pipeline.joblib")
@@ -161,8 +161,9 @@ def run_task(config: dict, task: str, run: str) -> None:
     one_record = predict_new_records(data["kaggle_raw"].head(1), config, task, loaded, data["clientes"])
     if not np.allclose(one_record, predictions[:1]):
         raise AssertionError("A single raw record is not predicted like the same row of test.csv.")
-    predictions_path = Path(output.get("predictions_dir", "results/predictions")) / f"{task}.csv"
-    save_predictions(predictions_path, data["extras_kaggle"][config["data"]["id_column"]], predictions,
+    filename = "classification.csv" if task == "classification" else "regression_all_purchases.csv"
+    predictions_path = Path(output.get("predictions_dir", "results/predictions")) / filename
+    prediction_table = save_predictions(predictions_path, data["extras_kaggle"][config["data"]["id_column"]], predictions,
                      config["data"]["submission_id_column"], task_cfg["target"],
                      config["data"]["sample_submission_path"])
     saved = (f"Saved {model_path} (reloaded: identical predictions) and {len(predictions)} test.csv "
@@ -172,18 +173,29 @@ def run_task(config: dict, task: str, run: str) -> None:
     # 8. Run report -------------------------------------------------------------------------
     path = save_run(output.get("results_dir", "results"), run, task, config, report)
     print(f"\n{refit}\n{saved}\nFull report: {path}")
+    return prediction_table
 
 
 def main():
     parser = argparse.ArgumentParser(description="ETAI customer repurchase & spend pipeline")
     parser.add_argument("--task", choices=[*TASKS, "both"], default="both")
     parser.add_argument("--config", default="config.yaml")
+    parser.add_argument("--refit-on-all-rows", action="store_true",
+                        help="After development evaluation, refit on all eligible labelled rows for delivery.")
     args = parser.parse_args()
 
     config = load_config(args.config)
+    if args.refit_on_all_rows:
+        config["test_set"]["refit_on_all_rows"] = True
     run = datetime.now().strftime("%Y%m%d_%H%M%S")
-    for task in (list(TASKS) if args.task == "both" else [args.task]):
-        run_task(config, task, run)
+    tasks = list(TASKS) if args.task == "both" else [args.task]
+    predictions = {task: run_task(config, task, run) for task in tasks}
+    if args.task == "both":
+        path = Path(config.get("output", {}).get("predictions_dir", "results/predictions")) / "regression.csv"
+        result = save_conditional_spend(path, predictions["classification"], predictions["regression"],
+                                        config["data"]["submission_id_column"],
+                                        config["classification"]["target"], config["regression"]["target"])
+        print(f"Saved spend for {len(result)} predicted returners to {path}")
 
 
 if __name__ == "__main__":
