@@ -85,7 +85,10 @@ def validate_schema(df: pd.DataFrame, schema_config: dict, non_negative_columns=
         into NaN). Every non-negative column gets min 0 automatically. A limit can be the
         keyword `current_year` or `today`. With `out_of_range_to_nan: true` (used for the
         customer table, which has no later cleaning step) the values are set to NaN here;
-
+      - label window (labelled rows only, `label_window`): a row that carries a target must
+        leave its whole label horizon before the label cutoff (date + horizon_days <
+        label_cutoff), otherwise its label was measured on an incomplete window. Counted only;
+        rows without a target (test.csv, new records) are never checked;
       - allowed categories: each categorical column has a pattern for its labels; a label
         that doesn't match is not a category at all -> NaN, counted. Labels that match but
         were never seen in training are fine: the encoders handle them.
@@ -141,6 +144,17 @@ def validate_schema(df: pd.DataFrame, schema_config: dict, non_negative_columns=
             out.loc[outside, column] = np.nan
         else:
             add("schema: outside valid range", column, outside.sum(), rule)
+
+    window = schema_config.get("label_window")
+    label_columns = [c for c in (window or {}).get("label_columns", []) if c in out.columns]
+    if label_columns and window["date_column"] in out.columns:
+        labelled = out[label_columns].notna().any(axis=1)
+        dates = pd.to_datetime(out[window["date_column"]], errors="coerce")
+        horizon = pd.Timedelta(days=window["horizon_days"])
+        cutoff = pd.Timestamp(window["label_cutoff"])
+        incomplete = (labelled & (dates + horizon >= cutoff)).fillna(False).astype(bool)
+        add("schema: label window incomplete (labelled rows)", window["date_column"], incomplete.sum(),
+            f"labelled rows: date + {window['horizon_days']} days < {cutoff.date()}")
 
     for column, pattern in schema_config.get("allowed_categories", {}).items():
         if column in out.columns:
