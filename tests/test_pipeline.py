@@ -669,6 +669,22 @@ def test_schema_validation_flags_and_repairs():
     assert "Missing required columns" in expect_error(validate_schema, table.drop(columns=["net_total"]), cfg["schema"])
 
 
+def test_label_window_is_checked_on_labelled_rows_only():
+    cfg = config()
+    step = ("schema: label window incomplete (labelled rows)", "purchase_date")
+    train = standardize_columns(load_data(cfg["data"]["train_path"]).head(3), cfg["diagnostics"]["column_renames"])
+    train["purchase_date"] = ["2025-02-22", "2025-02-23", "2025-04-01"]   # last allowed day, then two too late
+    counts = validate_schema(train, cfg["schema"], cfg["diagnostics"]["non_negative_columns"])[1].set_index(["step", "column"])["values"]
+    assert counts[step] == 2, "a labelled purchase needs its whole 90-day window before the label cutoff"
+    no_labels = train.assign(repeat_purchase_90d=np.nan, spend_next_90d=np.nan)
+    counts = validate_schema(no_labels, cfg["schema"], cfg["diagnostics"]["non_negative_columns"])[1].set_index(["step", "column"])["values"]
+    assert counts[step] == 0, "rows without a label (test.csv, new records) are never checked"
+    for name in ["train", "test"]:   # the real files pass
+        table = standardize_columns(load_data(cfg["data"][f"{name}_path"]), cfg["diagnostics"]["column_renames"])
+        report = validate_schema(table, cfg["schema"], cfg["diagnostics"]["non_negative_columns"])[1]
+        assert report.loc[report["step"] == step[0], "values"].sum() == 0, name
+
+
 def test_placeholder_tokens_become_nan_and_are_reported():
     cfg = config()
     with tempfile.TemporaryDirectory() as folder:

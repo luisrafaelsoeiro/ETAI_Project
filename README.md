@@ -240,6 +240,7 @@ The blank cells are the real gaps of the data. Their mechanism is analysed in §
 | required columns | 37 purchase columns; targets and `random_noise` optional | all present | all present | error if one is missing; extra columns reported |
 | expected types | 33 numeric columns, 11 whole-number columns, `purchase_date` a date | 0 problems | 0 problems | text in a numeric column → `NaN` (counted); unparseable dates counted |
 | valid ranges | every non-negative column ≥ 0; `purchase_date` from 2010 up to **today** (`today` is resolved when the check runs, so a future date is always caught); ≥ 1 line item and invoice; target 0/1; spend ≥ 0 | 63 out of range (the negatives of §2.4) | 8 | counted here, set to `NaN` by `clean_dataset` |
+| label window | labelled rows only (a target is present): `purchase_date` + 90 days < 2025-05-24, the start of the test.csv period where the labels end, i.e. ≤ 2025-02-22 (`schema.label_window`) | 0 (last purchase 2025-02-15) | not checked (no labels) | counted |
 | allowed categories | each label follows `"<fixed text> <number>"`, e.g. `'Maybe Tomorrow Payment \d+'` | 0 not allowed | 0 not allowed | a label that doesn't match → `NaN` (counted). New but well-formed labels are allowed; the encoders handle them |
 
 After cleaning, `standardize_dtypes()` stores counts and ids as nullable integers (`Int8` / `Int16` / `Int32`), categories as `category`, and keeps monetary values and calculated statistics as `float64` (`config.yaml` → `dtypes`).
