@@ -81,7 +81,9 @@ The `spend_365d` missingness flag is a separate modelling hypothesis: after reco
 
 **Reason.** A high but coherent purchase is not a confirmed data error. Statistical flags identify observations to inspect; they do not alone justify deletion.
 
-**Evidence and decision.** Notebook [04](../notebooks/04_outlier_detection.ipynb), sections 8–11, has refreshed transformation/removal comparisons. No statistical outlier transform/removal is enabled in the default recipe. Classification log1p reached about 0.7160 accuracy, improving four of five folds; this remains a candidate. IQR removal worsened regression on every fold in that comparison. See [the evaluation record](evaluation_corrections.md) for the scope and other results. Reassess treatments with shortlisted models, inside training folds.
+**Evidence and decision.** Notebook [04](../notebooks/04_outlier_detection.ipynb), sections 8–12 (rerun 2026-12-03), has refreshed transformation/removal comparisons. No statistical outlier transform/removal is enabled in the default recipe. Classification `log1p` reached 0.7169 accuracy against 0.7112 (3/5 folds) and winsorisation 0.7169–0.7176 (3–4/5 folds); both remain candidates. IQR removal worsened regression on every fold (+€265 RMSE). See [the evaluation record](evaluation_corrections.md) for the scope and other results. Reassess treatments with shortlisted models, inside training folds.
+
+**Anomaly score as a feature.** `AnomalyScore` (`src/outliers.py`, `preprocessing.anomaly`) can append an Isolation Forest or LOF score, fitted on the scaled numeric block of each fold's training rows; no row is removed. Notebook 04 section 11: Isolation Forest mostly re-measures activity (Spearman 0.43–0.58 with counts and spend) and adds nothing (classification −0.0006, 1/5 folds; regression −€3.60, 2/5). LOF (k = 20; the largest group of identical rows is 2) gives +0.0024 accuracy (3/5) and −€9.75 RMSE (4/5), with one worse fold in each task. **Decision:** `method: none`; LOF is a regression candidate to re-test with tuned models. Notebook 07 section 2.2 repeats the classification test on the untuned forest, XGBoost and SVM. No accuracy gain is consistent: Isolation Forest hurts the forest on every fold (−0.0041) and helps only XGBoost (+0.0036, 4/5); LOF is +0.0019 for the forest (4/5) and unstable for XGBoost; SVM accuracy does not move.
 
 ### 10. Feature inclusion and selection
 
@@ -96,3 +98,18 @@ The `spend_365d` missingness flag is a separate modelling hypothesis: after reco
 - A non-significant association test does not establish MCAR; associations do not distinguish MAR from MNAR. Do not infer a preferred imputer from an identified mechanism that has not been established. See [van Buuren, concepts of missingness](https://stefvanbuuren.name/fimd/sec-MCAR.html).
 - The expanded KNN sensitivity and encoding/scaling grid are refreshed. Other pending feature/estimate searches retain that status. Compare shortlisted model/recipe combinations before presenting final choices, and keep numerical conclusions tied to their exact model and protocol.
 - This document changes the explanation and evidence status, not the configured preprocessing, features or models.
+
+## Additional purchase-time feature screening (notebook 06, section 13)
+
+- **Initially adopted for classification (section 13):** `active_windows`, the number of nonempty disjoint historical purchase-count windows (0–30, 31–90, 91–180, 181–365 days). The feature is row-local, target-free and computed during stateless cleaning; invalid or missing cumulative counts remain NaN.
+- Evidence: five temporal development folds, common reference preprocessing. Logistic Regression accuracy 0.7095 → 0.7119 (3/5 folds); Extra Trees 0.7133 → 0.7164 (4/5 folds). Both improve F1 and ROC-AUC, with a mean paired accuracy gain of 0.0027 and complete observed feature coverage.
+- Decision: one common classification feature list; no other new candidate is adopted in classification; see the independent regression experiment below. The modest gain is exploratory and requires confirmation during modelling; no locked-test score was used. Historical notebook comparisons use the pre-adoption baseline.
+
+
+## Additional regression feature screening (notebook 06, section 14)
+
+- Completed 12 recipes on five temporal development folds (2,659 rows; Ridge and Random Forest; common preprocessing). RMSE is the primary metric.
+- `active_windows` is the only candidate that reduces mean RMSE in both reference regressors: Ridge 2037.5875 → 2030.0280 (2/5 folds); Random Forest 1919.3038 → 1918.2515 (3/5 folds). Equal-weight mean RMSE gain: 4.3059. R² improves in both, while Random Forest MAE increases marginally. Training and validation coverage is 100%.
+- **Decision:** adopt `active_windows` in both task recipes; all other candidates remain experimental. No formula, scaling, encoding, imputation or exclusion changes accompany this regression adoption. The gains are small and exploratory; confirm during model development. No locked-test score was used. Historical notebook comparisons reconstruct the pre-adoption recipe for both tasks.
+
+**Integration scope (2026-12-04):** these candidate scores were obtained under the earlier history protocol. The merged production pipeline retains the modelling branch’s 90-day history lookahead, date ordering, calendar candidates, optional anomaly score and past-label features. No combined-pipeline performance has been measured yet. The archived configuration is used for the historical notebook comparisons; current code may produce different results on rerun.
