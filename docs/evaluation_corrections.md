@@ -114,3 +114,78 @@ python main.py --task both
 For a development-only verification run, copy config.yaml and set `test_set.evaluate: false`;
 use `--config` to point to that copy and separate output directories. The checked environment
 used Python 3.11, pandas 2.3.3, NumPy 2.4.6 and scikit-learn 1.7.2.
+
+---
+
+# Time-dependent data corrections — 2026-12-02
+
+Branch: `classification-modelling`. Checked against the course notebook *13 · Time-dependent
+data* with one question for every split, fill, feature and label: *at the moment of the
+prediction, could we have known this?* Evidence: [notebook 11](../notebooks/11_time_dependent_checks.ipynb).
+
+## 4. Hidden shuffles: audited, target encoder kept
+
+sklearn's `TargetEncoder` cross-fits the encodings of its training rows on 5 **shuffled**
+internal folds. This was checked as a possible time leak and is **not** one: the internal
+folds only decide how training rows are encoded; a validation row is always encoded from the
+training labels, never from a validation or gap label. A blocked alternative
+(`encoder: target_blocked`, `shuffle=False` on date-ordered rows = contiguous time blocks) was
+measured and is worse: classification accuracy −0.006 (4/5 folds worse); regression RMSE
+€52 higher on average (better on 3/5 folds). The default stays `target`. `prepare_task_data`
+now keeps the labelled rows in date order (then id), so positions follow time; this changes
+the random internal folds of the encoder, hence the small shifts in the refreshed scores below.
+
+Audit of every other learned step (nb11 §3): imputers, indicators, scalers, rare-category
+grouping, count / one-hot encoders and the selectors have no internal split; forest
+bootstraps resample training rows only; Optuna uses temporal inner folds. Two conditional
+cases are documented, not changed: `HistGradientBoosting*` holds out a random 10 % for early
+stopping only above 10,000 rows (development: ~5,000), and the nb07 SVM challenger's
+`probability=True` calibrates on shuffled internal folds — calibrate it with temporal folds
+if it is ever chosen.
+
+## 5. The gap rows are history (`customer_history.policy` / `lookahead_days`)
+
+The fold-local history stopped at the last *training* date, so the 90-day gap before each
+validation block was lost twice: as training rows (correct: their labels are incomplete)
+and as history (unnecessary: their predictors are known). The source now reaches the last
+training date + `lookahead_days` (= the CV gap, 90). Training rows are unaffected (every
+lookup is strictly earlier than the row), and each validation row sees the history known at
+the start of its block — the same situation as test.csv, whose rows may only use train.csv.
+`policy: growing` (all of train.csv, so a row also uses earlier purchases of its own
+validation block) is available for comparison. Neither policy can show a row its own future.
+
+Measured effect (nb11 §2): of 502 missing values in validation rows, the old policy filled
+386, lookahead 90 fills 406, growing 463. Classification accuracy moves by at most 0.0005 and
+regression RMSE by at most €0.51 between the three; no option wins most folds.
+
+## 6. New, optional, time-safe features
+
+- `PastLabelFeatures` (`classification.past_labels`): the customer's past return rate from
+  training labels whose 90-day window had closed before the row. Off by default: −0.005
+  accuracy with the configured model, −0.003 with the tuned one (nb11 §4).
+- Calendar parts (`diagnostics.date_features`): quarter, month as sin/cos, last week of the
+  month, December. Computed for every row; a task uses them only when it lists them. None
+  helps the classifier (nb11 §4).
+
+## 7. Walk-forward evaluation
+
+`walk_forward_folds` / `walk_forward_predictions` (src/evaluate.py, `walk_forward` in
+config.yaml) predict the last 18 development months in calendar blocks as long as a
+retraining interval (1, 3, 6 or 18 months), each block from a model retrained on every
+earlier row minus the gap. Result (nb11 §1): the cadence does not matter (trained once:
+accuracy 0.723, ROC-AUC 0.791; monthly: 0.723, 0.783); 0.5 remains the accuracy-best
+threshold for the configured model.
+
+## 8. Refreshed development scores
+
+With every change above (date order, history lookahead 90), the configured pipelines score,
+on the same 5 temporal folds: classification accuracy **0.7112** (ROC-AUC 0.7749),
+regression RMSE **€1934.80** (MAE €1279.24). The previous run recorded 0.7095 and €1937.33.
+These are observed changes, not evidence of an improvement. Re-scoring the rows in file
+order with `lookahead_days: 0` reproduces the previous run exactly (0.7095, €1937.33). The
+lookahead adds +0.0005 accuracy (€+0.2–0.4 RMSE); the date order adds +0.0012 accuracy and
+€−2.9 RMSE, because the encoder's random internal folds are drawn on a different row order.
+
+## Feature integration — 2026-12-04
+
+The production config adds `active_windows` to both task recipes. The time-dependent corrections above remain unchanged. Notebook 06 §§13–14 and their stored CSVs describe the earlier history protocol, not the merged production pipeline. Notebook 03 §15 and notebook 06 use the archived pre-adoption configuration for historical experiment evidence; stored configuration and normalized data fingerprints are retained. Re-evaluate the combined pipeline on development folds; do not use the already-inspected locked test for recipe selection.
