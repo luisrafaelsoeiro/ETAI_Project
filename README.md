@@ -20,6 +20,8 @@ Customers unlikely to return can be targeted with retention incentives; customer
 
 `config.yaml` still runs the untuned logistic regression; the tuned settings come from notebook 07. After the time-dependent corrections of 2026-12-02 (gap rows used as customer history, development rows kept in date order) the configured pipelines score CV accuracy **0.711** (ROC-AUC 0.775) and RMSE **€1935**. The table above predates those corrections and awaits a rerun ([details](docs/evaluation_corrections.md#time-dependent-data-corrections--2026-12-02)).
 
+**Integration update (2026-12-04):** `active_windows` is now in both task recipes, following the feature ablations in notebook 06 §§13–14. All earlier modelling additions are retained. The saved performance numbers predate this feature integration; rerun development CV before interpreting them as current scores. Historical ablations use the archived configuration in `docs/experiments/pre_adoption_config.yaml`.
+
 All scores come from 5 expanding-window temporal folds on the development set (see [Validation](#validation)). The locked test set has been scored by notebook 07 and is therefore no longer unseen; it must not be used for further tuning.
 
 ---
@@ -35,7 +37,7 @@ pip install -r requirements.txt
 ```bash
 python main.py                          # both tasks
 python main.py --task classification    # or: --task regression
-python tests/test_pipeline.py           # 39 automated pipeline checks
+python tests/test_pipeline.py           # 42 automated pipeline checks
 ```
 
 For each task, `main.py` loads and validates the data, cleans it, sets the locked test set aside, cross-validates the configured pipeline against a dummy baseline, optionally tunes it (Optuna + nested CV), refits it, saves it, and writes the test.csv predictions.
@@ -133,7 +135,7 @@ Key decisions:
 - **Structural vs unknown:** history statistics that cannot exist (e.g. gap days on a first purchase) are set to 0 and flagged (`is_first_purchase`, `has_gap_history`).
 - **Impossible values:** 24 consistency rules; inflated values (e.g. a previous maximum above total spend) are set to missing and imputed within the row's own limits.
 - **Outliers:** plausible extremes are kept; no statistical deletion, capping or log transform gave a consistent gain.
-- **Features:** redundant sums, noise and identifiers removed; columns without signal excluded per task. Final model inputs: **29 columns** for classification, **38** for regression (adds date parts and customer-table geography).
+- **Features:** redundant sums, noise and identifiers removed; columns without signal excluded per task. Final model inputs: **30 columns** for classification, **39** for regression (adds date parts and customer-table geography), including `active_windows` in both tasks.
 
 Full details, with counts and evidence for every rule: [preprocessing reference](docs/preprocessing_reference.md). Rationale and evidence status of each choice: [decision register](docs/preprocessing_decisions.md). Protocol corrections of 2026-11-15 and 2026-12-02: [evaluation corrections](docs/evaluation_corrections.md). Controlled experiments: [recipe comparisons](docs/recipe_comparisons.md), [preprocessing experiments](docs/preprocessing_experiments.md).
 

@@ -144,10 +144,20 @@ def add_date_features(df: pd.DataFrame, date_column: str, parts: list) -> pd.Dat
 
 def add_derived_features(df: pd.DataFrame, features: dict) -> pd.DataFrame:
     """New columns from expressions on the same row (margin, discount rate, ...).
-    Divisions by zero become NaN, never +/-inf."""
+    A spec may be an expression string or {expression, when}; the optional condition
+    defines valid rows (false/missing -> NaN). Divisions by zero become NaN, never +/-inf.
+    No statistics or target-dependent quantities are fitted here."""
     out = df.copy()
-    for name, expression in features.items():
-        out[name] = out.eval(expression).replace([np.inf, -np.inf], np.nan)
+    for name, spec in features.items():
+        if isinstance(spec, str):
+            values = out.eval(spec)
+        else:
+            # Python engine handles boolean arithmetic and nullable pandas dtypes.
+            values = out.eval(spec["expression"], engine="python").astype(float)
+            if "when" in spec:
+                valid = out.eval(spec["when"], engine="python").fillna(False).astype(bool)
+                values = values.where(valid)
+        out[name] = values.replace([np.inf, -np.inf], np.nan)
     return out
 
 
