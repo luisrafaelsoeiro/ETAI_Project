@@ -271,7 +271,8 @@ diagnostics:
   # purchase-time features (nb06 1, 8): only information known at the moment of the
   # purchase -- the date itself, and ratios of columns of the same row. All are computed so the
   # ablations of the notebook can be reproduced; a task uses one only when it lists it in
-  # `extra_numeric_features`. Used: the date parts (regression). Tested and rejected: every ratio,
+  # `extra_numeric_features`. Used: date parts (regression) and active_windows (both tasks, nb06 13–14).
+  # Earlier ablations tested and rejected every ratio,
   # including tax_rate ... gap_variability (nb06 8: none helps both tasks; in classification no
   # feature improves the mean accuracy and purchase_rate is worse on all 5 folds). ticket_vs_usual had
   # a gain on 5/5 folds in regression in nb06 8 that nb06 12 (three seeds) did not reproduce
@@ -293,6 +294,20 @@ diagnostics:
     ticket_vs_usual: "(net_total + total_tax) / prior_mean_purchase_value"
     spend_trend: "spend_90d - (spend_180d - spend_90d)"
     gap_variability: "prior_std_gap_days / prior_mean_gap_days"
+    # nb06 13: number of nonempty disjoint historical windows (0--30, 31--90,
+    # 91--180, 181--365 days). Coverage proxy, not equal-length regularity.
+    # Missing, negative or inconsistent cumulative counts -> NaN, not zero.
+    active_windows:
+      expression: >-
+        1 * (purchase_count_30d > 0) +
+        1 * (purchase_count_90d > purchase_count_30d) +
+        1 * (purchase_count_180d > purchase_count_90d) +
+        1 * (purchase_count_365d > purchase_count_180d)
+      when: >-
+        (purchase_count_30d >= 0) &
+        (purchase_count_90d >= purchase_count_30d) &
+        (purchase_count_180d >= purchase_count_90d) &
+        (purchase_count_365d >= purchase_count_180d)
 
   # exact sums of other columns (100% of rows): gross_total = net_total + line + global
   # discounts; total_payable = net_total + total_tax
@@ -587,6 +602,8 @@ classification:
     encoder: target
     scaler: standard
     exclude_features: [document_series, shipping_cost, invoice_count_current_purchase]
+    # nb06 13: modest paired accuracy gains in both reference classifiers (historical protocol).
+    extra_numeric_features: [active_windows]
   # Working reference model; full nb05 model ranking awaits rerun under the corrected protocol.
   # types: dummy | logistic_regression | knn | svm | decision_tree | random_forest | extra_trees |
   #        gradient_boosting | hist_gradient_boosting | xgboost
@@ -646,7 +663,7 @@ regression:
     # Features retained from earlier nb06 comparisons; full ablations await rerun.
     # nb02 12: + profile completeness and "customer before the records"
     extra_numeric_features: [purchase_month, purchase_weekday, years_as_customer, profile_completeness,
-                             customer_since_before_records]
+                             customer_since_before_records, active_windows]
     extra_categorical_features: [country_or_region, commercial_region, island, municipality]
     # Provisional exclusions from nb06; current model-specific benefit is not established.
     # nb06 9.1: the 6 excluded columns (3 shared) take the model from 44 to 38 columns, RMSE 5.2 lower

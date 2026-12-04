@@ -185,3 +185,7 @@ These are observed changes, not evidence of an improvement. Re-scoring the rows 
 order with `lookahead_days: 0` reproduces the previous run exactly (0.7095, €1937.33). The
 lookahead adds +0.0005 accuracy (€+0.2–0.4 RMSE); the date order adds +0.0012 accuracy and
 €−2.9 RMSE, because the encoder's random internal folds are drawn on a different row order.
+
+## Feature integration — 2026-12-04
+
+The production config adds `active_windows` to both task recipes. The time-dependent corrections above remain unchanged. Notebook 06 §§13–14 and their stored CSVs describe the earlier history protocol, not the merged production pipeline. Notebook 03 §15 and notebook 06 use the archived pre-adoption configuration for historical experiment evidence; stored configuration and normalized data fingerprints are retained. Re-evaluate the combined pipeline on development folds; do not use the already-inspected locked test for recipe selection.
