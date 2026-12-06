@@ -187,6 +187,36 @@ def standardize_dtypes(df: pd.DataFrame, dtype_config: dict) -> pd.DataFrame:
     out = df.copy()
     for dtype, columns in dtype_config.items():
         for column in columns:
-            if column in out.columns:
-                out[column] = out[column].astype(dtype)
+            if column not in out.columns:
+                continue
+            values = out[column]
+            try:
+                out[column] = values.astype(dtype)
+            except (TypeError, ValueError, OverflowError) as exc:
+                target_dtype = pd.api.types.pandas_dtype(dtype)
+                if not pd.api.types.is_integer_dtype(target_dtype):
+                    raise ValueError(f"Cannot convert {column!r} from {values.dtype} to {dtype}") from exc
+                # Some pandas versions cannot cast an object array directly to a
+                # nullable integer. Retry only after checking numeric equivalence.
+                numeric = pd.to_numeric(values, errors="coerce")
+                bounds = np.iinfo(getattr(target_dtype, "numpy_dtype", target_dtype))
+                observed = values.notna()
+                invalid = observed & (
+                    numeric.isna() | ~np.isfinite(numeric)
+                    | (numeric % 1 != 0)
+                    | (numeric < bounds.min) | (numeric > bounds.max)
+                ).fillna(True)
+                if invalid.any():
+                    examples = values.loc[invalid].head(5).to_dict()
+                    raise ValueError(
+                        f"Cannot convert {column!r} from {values.dtype} to {dtype}: "
+                        f"{int(invalid.sum())} invalid values; examples (index: value): {examples!r}"
+                    ) from exc
+                try:
+                    out[column] = numeric.astype(dtype)
+                except (TypeError, ValueError, OverflowError) as retry_exc:
+                    raise ValueError(
+                        f"Cannot convert {column!r} from {values.dtype} to {dtype} "
+                        "even after numeric normalisation"
+                    ) from retry_exc
     return out

@@ -136,7 +136,7 @@ def cross_validate_with_oof(pipeline, X, y, folds, scoring: dict, predict=None):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", ConvergenceWarning)
         result = cross_validate(pipeline, X, y, cv=folds, scoring=scoring, return_train_score=True,
-                                return_estimator=predict is not None)
+                                return_estimator=predict is not None, error_score="raise")
     rows = {}
     for metric, scorer in scoring.items():
         sign = 1 if greater_is_better(scorer) else -1
