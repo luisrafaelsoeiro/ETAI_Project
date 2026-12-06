@@ -10,7 +10,8 @@ import pandas as pd
 
 MODEL_ABBREVIATIONS = {
     "dummy": "dm", "logistic_regression": "lg", "ridge": "rg", "decision_tree": "dt",
-    "random_forest": "rf", "gradient_boosting": "gb", "hist_gradient_boosting": "hgb", "xgboost": "xgb",
+    "random_forest": "rf", "extra_trees": "et", "svm": "svm", "knn": "knn",
+    "oblique_tree": "ot", "oblique_random_forest": "orf", "gradient_boosting": "gb", "hist_gradient_boosting": "hgb", "xgboost": "xgb",
 }
 
 
@@ -36,14 +37,16 @@ def save_run(results_dir: str, run: str, task: str, config: dict, report_text: s
     tuning = task_cfg.get("tuning") or {}
     tuning_line = (f"Optuna, {tuning['n_trials']} trials, {tuning.get('inner_splits', cv['n_splits'])} inner "
                    f"temporal folds, nested CV, random_state={tuning.get('random_state')}"
-                   if tuning.get("enabled") else "off")
+                   if tuning.get("enabled") and model_type != "dummy" else "off")
     header = (
         f"Run: {run}\nTask: {task}  (target: {task_cfg['target']})\n"
         f"Model: {model_type}  params={task_cfg['model'].get('params')}"
         f"{'  target_transform=' + task_cfg['model']['target_transform'] if 'target_transform' in task_cfg['model'] else ''}\n"
         f"CV: {cv['n_splits']} expanding-window temporal folds, gap {cv['gap_days']} days\n"
         f"Metrics: {', '.join(task_cfg['metrics'])}   selection metric: {task_cfg['selection_metric']}\n"
-        f"Tuning: {tuning_line}\n"
+        f"Tuning: {tuning_line}; metric={tuning.get('metric', task_cfg['selection_metric'])}\n"
+        + (f"Fixed threshold: {task_cfg.get('threshold', 0.5)}\n" if task == "classification" else "")
+        +
         f"Locked test set: latest {test_set['size']:.0%} of purchases, gap {test_set.get('gap_days', 0)} days  "
         f"({'evaluated once' if test_set.get('evaluate', False) else 'not evaluated'})\n"
         + "=" * 72 + "\n\n"
@@ -59,9 +62,22 @@ def save_predictions(path: str, ids, predictions, id_column: str, target: str,
     Writes one prediction per test.csv id. When the task's target is the Kaggle target, the
     file must match `sample_submission_path` exactly: same columns, same ids, same order.
     """
-    submission = pd.DataFrame({id_column: np.asarray(ids, dtype="int64"), target: np.asarray(predictions)})
+    ids, predictions = np.asarray(ids), np.asarray(predictions)
+    if ids.ndim != 1 or predictions.ndim != 1 or len(ids) != len(predictions):
+        raise ValueError("Expected one scalar prediction per test.csv ID.")
+    if pd.isna(ids).any() or pd.Index(ids).has_duplicates:
+        raise ValueError("Submission IDs must be unique and nonmissing.")
+    if not np.isfinite(predictions.astype(float)).all():
+        raise ValueError("Predictions must be finite.")
+    if target == "repeat_purchase_90d":
+        if not np.isin(predictions, [0, 1]).all():
+            raise ValueError("Kaggle classification submission requires binary labels 0 or 1, not probabilities.")
+        predictions = predictions.astype(int)
+    submission = pd.DataFrame({id_column: np.asarray(ids, dtype="int64"), target: predictions})
     if sample_submission_path:
         sample = pd.read_csv(sample_submission_path)
+        if target == "repeat_purchase_90d" and list(sample.columns) != [id_column, target]:
+            raise ValueError("Invalid classification sample_submission columns.")
         if target in sample.columns:
             same_ids = np.array_equal(sample[id_column].to_numpy(), submission[id_column].to_numpy())
             if list(sample.columns) != list(submission.columns) or not same_ids:

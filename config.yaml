@@ -435,8 +435,8 @@ test_set:
   size: 0.2
   gap_days: 90             # dev rows whose 90-day label window reaches into the test period are left out
   random_state: 42         # only used by strategy "stratified"
-  evaluate: false          # true ONLY for the final chosen models: scores the locked test set once
-  refit_on_all_rows: false # with evaluate: true, refit on development + locked test rows afterwards
+  evaluate: true          # true ONLY for the final chosen models: scores the locked test set once
+  refit_on_all_rows: true # with evaluate: true, refit on development + locked test rows afterwards
                            # (the saved model and the test.csv predictions then use every labelled row)
 
 # cross-validation inside the development set: expanding-window temporal folds
@@ -580,8 +580,8 @@ preprocessing:
 # ---------------------------------------------------------------------------------------------
 classification:
   target: repeat_purchase_90d
-  metrics: [accuracy, f1, roc_auc]    # reported; options in classification/evaluate.py (SCORING)
-  selection_metric: accuracy          # every comparison and the tuning use this one
+  metrics: [accuracy, f1, roc_auc, precision, recall, balanced_accuracy, average_precision]
+  selection_metric: f1                # primary development-set metric
   # scaling-sensitive model used to compare encoder x scaler pairs (trees ignore scaling)
   comparison_model: {type: logistic_regression, params: {max_iter: 2000}}
   candidate_models:
@@ -604,10 +604,33 @@ classification:
     exclude_features: [document_series, shipping_cost, invoice_count_current_purchase]
     # nb06 13: modest paired accuracy gains in both reference classifiers (historical protocol).
     extra_numeric_features: [active_windows]
-  # Working reference model; full nb05 model ranking awaits rerun under the corrected protocol.
-  # types: dummy | logistic_regression | knn | svm | decision_tree | random_forest | extra_trees |
-  #        gradient_boosting | hist_gradient_boosting | xgboost
-  model: {type: logistic_regression, params: {max_iter: 2000}}
+  # Choose one type below; params overrides ONLY the selected type's defaults.
+  # The two blend types use the shared recipe for each component.
+  model: {type: oblique_random_forest, params: {}}
+  threshold: 0.5                     # fixed before CV; used by scoring, reports and CSV
+  calibration_splits: 3               # SVM: temporal OOF sigmoid calibration, same gap
+  model_defaults:
+    dummy: {strategy: most_frequent}
+    logistic_regression: {max_iter: 2000, C: 0.0128, random_state: 42}
+    knn: {n_neighbors: 15}
+    svm: {kernel: rbf, C: 1.0, gamma: scale, cache_size: 500, random_state: 42}
+    decision_tree: {max_depth: 5, random_state: 42}
+    random_forest: {n_estimators: 300, min_samples_leaf: 5, n_jobs: -1, random_state: 42}
+    extra_trees: {n_estimators: 300, min_samples_leaf: 5, n_jobs: -1, random_state: 42}
+    gradient_boosting: {n_estimators: 100, max_depth: 3, random_state: 42}
+    hist_gradient_boosting: {random_state: 42}
+    xgboost: {n_estimators: 250, max_depth: 3, learning_rate: 0.03, min_child_weight: 8,
+              subsample: 0.8, colsample_bytree: 0.8, reg_lambda: 10.0, reg_alpha: 0.1,
+              objective: 'binary:logistic', eval_metric: logloss, n_jobs: 2, random_state: 42}
+    oblique_tree: {max_depth: 6, min_samples_leaf: 10, max_features: sqrt, feature_combinations: 2.0, random_state: 42}
+    oblique_random_forest: {n_estimators: 300, max_depth: 8, min_samples_leaf: 5, max_features: sqrt,
+                            feature_combinations: 2.0, n_jobs: -1, random_state: 42}
+    blend_lr_et: {}
+    blend_lr_svm_et: {}
+  ensemble_members:
+    lr: {type: logistic_regression, params: {}}
+    svm: {type: svm, params: {}}
+    et: {type: extra_trees, params: {}}
   # the customer's own past labels (`PastLabelFeatures`, nb11 4): past_labelled_purchases and
   # past_return_rate, from training purchases whose 90-day window had closed before the row
   # (date < row date - horizon_days). Fitted inside the pipeline on each fold's labels only
@@ -615,7 +638,9 @@ classification:
   # Optuna + nested temporal CV on the selection metric (`python main.py` runs it when enabled;
   # slow: n_trials x inner_splits fits per outer fold)
   tuning:
-    enabled: false
+    enabled: true
+    metric: f1                     # may use roc_auc instead; ranking remains selection_metric
+    min_inner_train_rows: 200      # shared eligibility: avoids tiny early inner folds (SVM calibration)
     n_trials: 30
     inner_splits: 3
     random_state: 42
@@ -623,25 +648,65 @@ classification:
       logistic_regression:
         model__C: {type: float, low: 0.0001, high: 100.0, log: true}
         model__class_weight: {type: categorical, choices: [null, balanced]}
+      knn:
+        # Bounded by the smallest early inner training set in the default protocol.
+        model__n_neighbors: {type: int, low: 3, high: 25}
+        model__weights: {type: categorical, choices: [uniform, distance]}
+        model__p: {type: categorical, choices: [1, 2]}
+      svm:
+        model__C: {type: float, low: 0.01, high: 100.0, log: true}
+        model__gamma: {type: float, low: 0.0001, high: 1.0, log: true}
+        model__class_weight: {type: categorical, choices: [null, balanced]}
       decision_tree:
         model__max_depth: {type: int, low: 2, high: 12}
-        model__min_samples_leaf: {type: int, low: 1, high: 100, log: true}
-      random_forest:
+        model__min_samples_leaf: {type: int, low: 1, high: 50, log: true}
+      random_forest: &forest_search
         model__n_estimators: {type: int, low: 100, high: 500}
         model__max_depth: {type: categorical, choices: [null, 5, 8, 12, 16]}
         model__min_samples_leaf: {type: int, low: 1, high: 50, log: true}
-        model__max_features: {type: categorical, choices: [sqrt, log2, 1.0]}
+        model__max_features: {type: categorical, choices: [sqrt, log2, 0.5, 1.0]}
+      extra_trees: *forest_search
+      gradient_boosting:
+        model__n_estimators: {type: int, low: 50, high: 400}
+        model__max_depth: {type: int, low: 1, high: 5}
+        model__learning_rate: {type: float, low: 0.01, high: 0.2, log: true}
+        model__min_samples_leaf: {type: int, low: 2, high: 40}
       hist_gradient_boosting:
         model__max_iter: {type: int, low: 50, high: 500, log: true}
         model__learning_rate: {type: float, low: 0.01, high: 0.3, log: true}
         model__max_leaf_nodes: {type: int, low: 4, high: 64, log: true}
-        model__min_samples_leaf: {type: int, low: 5, high: 200, log: true}
+        model__min_samples_leaf: {type: int, low: 5, high: 100, log: true}
+        model__l2_regularization: {type: float, low: 0.0001, high: 10.0, log: true}
       xgboost:
         model__n_estimators: {type: int, low: 50, high: 600, log: true}
         model__learning_rate: {type: float, low: 0.01, high: 0.3, log: true}
         model__max_depth: {type: int, low: 1, high: 8}
         model__subsample: {type: float, low: 0.5, high: 1.0}
         model__colsample_bytree: {type: float, low: 0.5, high: 1.0}
+        model__min_child_weight: {type: float, low: 1.0, high: 50.0, log: true}
+        model__reg_lambda: {type: float, low: 0.01, high: 20.0, log: true}
+        model__reg_alpha: {type: float, low: 0.0001, high: 10.0, log: true}
+      oblique_tree:
+        model__max_depth: {type: int, low: 2, high: 16}
+        model__min_samples_leaf: {type: int, low: 2, high: 30}
+        model__feature_combinations: {type: categorical, choices: [1.0, 1.5, 2.0, 3.0]}
+      oblique_random_forest:
+        model__n_estimators: {type: int, low: 100, high: 500}
+        model__max_depth: {type: categorical, choices: [null, 5, 8, 12, 16]}
+        model__min_samples_leaf: {type: int, low: 2, high: 30}
+        model__feature_combinations: {type: categorical, choices: [1.0, 1.5, 2.0, 3.0]}
+      blend_lr_et:
+        lr__model__C: {type: float, low: 0.0001, high: 100.0, log: true}
+        et__model__max_depth: {type: categorical, choices: [null, 5, 8, 12, 16]}
+        et__model__min_samples_leaf: {type: int, low: 1, high: 50, log: true}
+        et__model__max_features: {type: categorical, choices: [sqrt, log2, 0.5, 1.0]}
+      blend_lr_svm_et:
+        lr__model__C: {type: float, low: 0.0001, high: 100.0, log: true}
+        svm__estimator__model__C: {type: float, low: 0.01, high: 100.0, log: true}
+        svm__estimator__model__gamma: {type: float, low: 0.0001, high: 1.0, log: true}
+        et__model__max_depth: {type: categorical, choices: [null, 5, 8, 12, 16]}
+        et__model__min_samples_leaf: {type: int, low: 1, high: 50, log: true}
+        et__model__max_features: {type: categorical, choices: [sqrt, log2, 0.5, 1.0]}
 
 regression:
   target: spend_next_90d
