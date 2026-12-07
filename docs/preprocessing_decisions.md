@@ -67,7 +67,7 @@ KNN improves three of five folds in each task. Its mean gain is about 0.14 perce
 
 **Reason.** Limits apply to estimated numeric values using the row's available constraints. For example, 365-day spend must respect available shorter-window and all-history spend limits. Notebook 03 section 8 documents the constraints; the imputer leaves observed values unchanged.
 
-The `spend_365d` missingness flag is a separate modelling hypothesis: after recoveries, the remaining gaps have a particular history/tenure pattern that the model may use. Its presence is not proof of MNAR, and adding a flag to every missing column is not automatically useful or harmful. The indicator policy should be reconsidered with the selected models.
+The `spend_365d` missingness flag is a separate modelling hypothesis: after recoveries, the remaining gaps have a particular history/tenure pattern that the model may use. Its presence is not proof of MNAR, and adding a flag to every missing column is not automatically useful or harmful. Notebook 03 section 3.1 compares the options with the configured models: without the `spend_365d` flag, classification accuracy is 0.0033 lower and not better on any fold; adding `prior_max_purchase_value` or a flag for every column with gaps helps neither task. Keep the current flag; reconsider the policy if the selected models change.
 
 ### 8. Encoding and scaling
 

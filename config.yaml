@@ -455,7 +455,8 @@ preprocessing:
   flag_features: [is_first_purchase, has_gap_history]
   # columns whose missingness carries information (nb03 3); the `indicators` step of the
   # pipeline (MissingIndicator) adds a 0/1 column for each: after the identity fill,
-  # spend_365d is only missing for customers with > 365 days of tenure
+  # spend_365d is only missing for customers with > 365 days of tenure. nb03 3.1: without it,
+  # classification accuracy is 0.0033 lower (better on 0/5 folds); more indicators help neither task
   mnar_indicator_sources: [spend_365d]
   imputation:
     numeric_strategy: median          # median | mean | constant | knn | iterative (nb03 4)
