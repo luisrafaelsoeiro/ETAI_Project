@@ -4,10 +4,12 @@ config.yaml -> classification.model, built here.
 """
 from sklearn.dummy import DummyClassifier
 from sklearn.ensemble import (
-    ExtraTreesClassifier, GradientBoostingClassifier, HistGradientBoostingClassifier, RandomForestClassifier,
+    BaggingClassifier, ExtraTreesClassifier, GradientBoostingClassifier, HistGradientBoostingClassifier, RandomForestClassifier,
 )
 from sklearn.linear_model import LogisticRegression
 from sklearn.neighbors import KNeighborsClassifier
+from sklearn.pipeline import Pipeline
+from sklearn.random_projection import SparseRandomProjection
 from sklearn.svm import SVC
 from sklearn.tree import DecisionTreeClassifier
 from xgboost import XGBClassifier
@@ -33,21 +35,46 @@ def build_model(model_config: dict):
     model_type = model_config["type"]
     params = model_config.get("params") or {}
     if model_type in OBLIQUE_TYPES:
-        try:
-            from treeple.tree import ObliqueDecisionTreeClassifier
-            from treeple import ObliqueRandomForestClassifier
-        except ImportError as exc:
-            raise ImportError("Oblique models require treeple; install requirements-oblique.txt "
-                              "in a compatible environment.") from exc
-        cls = {"oblique_tree": ObliqueDecisionTreeClassifier,
-               "oblique_random_forest": ObliqueRandomForestClassifier}[model_type]
-        return cls(**params)
+        return _build_oblique(model_type, params)
     if model_type not in _MODELS:
         raise ValueError(f"Unknown classification model: {model_type}. Options: {list(_MODELS) + list(OBLIQUE_TYPES)}")
     return _MODELS[model_type](**params)
 
 
-# Optional dependency: ordinary models do not require treeple.
+def _build_oblique(kind, params):
+    """Class W6 construction: random projection followed by an axis-parallel tree.
+
+    In original feature coordinates the projected splits are generally oblique.
+    Bagging clones the entire projection/tree pipeline, including its random seeds.
+    Flat config parameters are mapped to native sklearn nested parameter names.
+    """
+    params = dict(params)
+    seed = params.pop("random_state", 42)
+    projection = SparseRandomProjection(
+        n_components=params.pop("n_components", 20),
+        density=params.pop("density", 0.3),
+        dense_output=True, random_state=seed)
+    tree = DecisionTreeClassifier(
+        max_depth=params.pop("max_depth", 6),
+        min_samples_leaf=params.pop("min_samples_leaf", 10),
+        random_state=seed)
+    base = Pipeline([("projection", projection), ("tree", tree)])
+    if kind == "oblique_random_forest":
+        model = BaggingClassifier(
+            estimator=base, n_estimators=params.pop("n_estimators", 300),
+            max_samples=params.pop("max_samples", 0.8),
+            bootstrap=True, n_jobs=params.pop("n_jobs", -1), random_state=seed)
+    else:
+        model = base
+    # Native nested keys are also accepted, e.g. when freezing Optuna results.
+    # Reject obsolete treeple-specific parameters rather than silently ignoring them.
+    unknown = set(params) - set(model.get_params(deep=True))
+    if unknown:
+        raise ValueError(f"Unknown {kind} parameters: {sorted(unknown)}")
+    return model.set_params(**params)
+
+
+# All model types use the standard sklearn dependency.
 OBLIQUE_TYPES = ("oblique_tree", "oblique_random_forest")
 BLEND_MEMBERS = {
     "blend_lr_et": ("lr", "et"),
@@ -100,4 +127,10 @@ def build_configured_pipeline(prep_cfg, model_cfg, task_cfg, date_column, gap_da
         estimator = VotingClassifier(estimators=estimators, voting="soft", weights=params.get("weights"))
     else:
         estimator = individual(model_cfg)
-    return ThresholdClassifier(estimator, threshold=task_cfg.get("threshold", 0.5))
+    pipeline = ThresholdClassifier(estimator, threshold=task_cfg.get("threshold", 0.5))
+    frozen = task_cfg.get("frozen_params") or {}
+    if frozen:
+        if "threshold" in frozen or task_cfg.get("frozen_model_type") != kind:
+            raise ValueError("Frozen parameters must match the model; threshold belongs in classification.threshold")
+        pipeline.set_params(**frozen)
+    return pipeline

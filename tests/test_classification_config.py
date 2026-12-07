@@ -1,6 +1,6 @@
 """Config-driven classification, calibration, tuning and submission checks.
 Run from the root: python tests/test_classification_config.py
-The optional oblique smoke test is skipped if treeple is not installed.
+Oblique classifiers use only sklearn; their tests are mandatory.
 """
 import copy
 import sys
@@ -38,8 +38,6 @@ class ClassificationConfigTests(unittest.TestCase):
         task = cfg['classification']
         self.assertTrue(task['tuning']['enabled'])
         for kind in task['model_defaults']:
-            if kind.startswith('oblique'):
-                continue
             with self.subTest(model=kind):
                 local = copy.deepcopy(task)
                 local['model'] = {'type': kind, 'params': {}}
@@ -51,24 +49,81 @@ class ClassificationConfigTests(unittest.TestCase):
                     self.assertTrue(resolve_search_space(pipe, space))
 
     def test_oblique_models(self):
-        try:
-            import treeple  # noqa: F401
-        except ImportError:
-            self.skipTest('Optional treeple dependency not installed')
+        from sklearn.ensemble import BaggingClassifier
+        from sklearn.random_projection import SparseRandomProjection
         from classification.model import build_model
-        cfg = self.config
-        task = cfg['classification']
-        prep = task_preprocessing_config(cfg, 'classification')
+        task = self.config['classification']
         X = np.random.default_rng(42).normal(size=(100, 30))
         y = (X[:, 0] + X[:, 1] > 0).astype(int)
         for kind in ('oblique_tree', 'oblique_random_forest'):
-            local = copy.deepcopy(task)
-            local['model'] = {'type': kind, 'params': {'n_estimators': 5} if kind.endswith('forest') else {}}
-            spec = resolve_model_config(local)
-            pipe = build_configured_pipeline(prep, spec, local, cfg['data']['date_column'], cfg['cv']['gap_days'])
-            resolve_search_space(pipe, local['tuning']['search_spaces'][kind])
-            model = clone(build_model(spec)).fit(X, y)
-            self.assertEqual(model.predict_proba(X).shape, (100, 2))
+            with self.subTest(model=kind):
+                local = copy.deepcopy(task)
+                local['model'] = {'type': kind, 'params': {'n_estimators': 5, 'n_jobs': 1} if kind.endswith('forest') else {}}
+                spec = resolve_model_config(local)
+                model = build_model(spec)
+                first, second = clone(model).fit(X, y), clone(model).fit(X, y)
+                probabilities = first.predict_proba(X)
+                self.assertEqual(probabilities.shape, (100, 2))
+                self.assertTrue(np.isfinite(probabilities).all())
+                np.testing.assert_allclose(probabilities.sum(axis=1), 1)
+                np.testing.assert_allclose(probabilities, second.predict_proba(X))
+                np.testing.assert_array_equal(first.predict(X), second.predict(X))
+                if kind.endswith('forest'):
+                    self.assertIsInstance(first, BaggingClassifier)
+                    projections = [t.named_steps['projection'] for t in first.estimators_]
+                    self.assertEqual(len(projections), 5)
+                    self.assertEqual(len({t.random_state for t in projections}), 5)
+                else:
+                    projections = [first.named_steps['projection']]
+                for projection in projections:
+                    self.assertIsInstance(projection, SparseRandomProjection)
+                    self.assertEqual(projection.components_.shape, (20, 30))
+                with tempfile.TemporaryDirectory() as folder:
+                    loaded = load_pipeline(save_pipeline(first, Path(folder) / 'model.joblib'))
+                    np.testing.assert_array_equal(loaded.predict(X), first.predict(X))
+                    np.testing.assert_allclose(loaded.predict_proba(X), probabilities)
+                with self.assertRaises(ValueError):
+                    build_model({'type': kind, 'params': {'feature_combinations': 2.0}})
+
+    def test_oblique_nested_tuning(self):
+        from sklearn.compose import ColumnTransformer
+        from classification.model import build_model
+        from src.tuning import nested_cross_validate
+        X = pd.DataFrame(np.random.default_rng(42).normal(size=(400, 40)),
+                         columns=[f'x{i}' for i in range(40)])
+        y = (X.x0 + X.x1 > 0).astype(int)
+        dates = pd.Series(pd.date_range('2018-01-01', periods=len(X), freq='7D'))
+        outer = temporal_folds(dates, 2, 90)
+        task = self.config['classification']
+        for kind in ('oblique_tree', 'oblique_random_forest'):
+            with self.subTest(model=kind):
+                local = copy.deepcopy(task)
+                local['model'] = {'type': kind, 'params': {'n_jobs': 1} if kind.endswith('forest') else {}}
+                model = build_model(resolve_model_config(local))
+                pipeline = ThresholdClassifier(Pipeline([('prep', ColumnTransformer([('x', 'passthrough', list(X.columns))])),
+                                                          ('model', model)]))
+                space = copy.deepcopy(local['tuning']['search_spaces'][kind])
+                if kind.endswith('forest'):
+                    # Small smoke test only, not the experimental search space.
+                    space['model__n_estimators'] = {'type': 'int', 'low': 3, 'high': 5}
+                scores, oof = nested_cross_validate(pipeline, X, y, dates, outer, 2, 90,
+                    {'f1': 'f1', 'roc_auc': 'roc_auc', 'brier': 'neg_brier_score'}, 'roc_auc', space,
+                    1, 42, lambda m, x: m.predict_proba(x)[:, 1])
+                self.assertEqual(len(scores), len(outer))
+                self.assertTrue(scores['validation_brier'].between(0, 1).all())
+                self.assertEqual(oof.notna().sum(), sum(len(va) for _, va in outer))
+
+    def test_protocol_configuration(self):
+        cfg = self.config
+        task = cfg['classification']
+        self.assertFalse(cfg['test_set']['evaluate'])
+        self.assertFalse(cfg['test_set']['refit_on_all_rows'])
+        self.assertEqual(task['selection_metric'], 'f1')
+        self.assertEqual(task['tuning']['metric'], 'roc_auc')
+        self.assertEqual(task['tuning']['n_trials'], 40)
+        self.assertEqual(task['tuning']['nested_n_trials'], 20)
+        for space in task['tuning']['search_spaces'].values():
+            self.assertFalse(any('class_weight' in key for key in space))
 
     def test_threshold_tuning_and_reload(self):
         X = pd.DataFrame({'x': np.arange(100) % 7})

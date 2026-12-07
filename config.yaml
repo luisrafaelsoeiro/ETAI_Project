@@ -435,9 +435,9 @@ test_set:
   size: 0.2
   gap_days: 90             # dev rows whose 90-day label window reaches into the test period are left out
   random_state: 42         # only used by strategy "stratified"
-  evaluate: true          # true ONLY for the final chosen models: scores the locked test set once
-  refit_on_all_rows: true # with evaluate: true, refit on development + locked test rows afterwards
-                           # (the saved model and the test.csv predictions then use every labelled row)
+  evaluate: false         # true ONLY for the final chosen models: scores the locked test set once
+  refit_on_all_rows: false # with evaluate: true, refit on development + locked test rows afterwards
+                           # (the saved model uses development + locked test; embargo rows remain excluded)
 
 # cross-validation inside the development set: expanding-window temporal folds
 cv:
@@ -580,7 +580,7 @@ preprocessing:
 # ---------------------------------------------------------------------------------------------
 classification:
   target: repeat_purchase_90d
-  metrics: [accuracy, f1, roc_auc, precision, recall, balanced_accuracy, average_precision]
+  metrics: [accuracy, f1, roc_auc, precision, recall, balanced_accuracy, average_precision, brier, log_loss]
   selection_metric: f1                # primary development-set metric
   # scaling-sensitive model used to compare encoder x scaler pairs (trees ignore scaling)
   comparison_model: {type: logistic_regression, params: {max_iter: 2000}}
@@ -606,8 +606,11 @@ classification:
     extra_numeric_features: [active_windows]
   # Choose one type below; params overrides ONLY the selected type's defaults.
   # The two blend types use the shared recipe for each component.
-  model: {type: oblique_random_forest, params: {}}
-  threshold: 0.5                     # fixed before CV; used by scoring, reports and CSV
+  # Working reference until the new protocol selects a winner.
+  model: {type: logistic_regression, params: {max_iter: 2000, C: 0.0128, random_state: 42}}
+  experiment_protocol: projection_v2_nested_f1
+  threshold: 0.5                     # provisional; final config stores the selected value
+  threshold_policy: {mode: recent_oof, months: 18}  # fixed in frozen deployment config
   calibration_splits: 3               # SVM: temporal OOF sigmoid calibration, same gap
   model_defaults:
     dummy: {strategy: most_frequent}
@@ -622,9 +625,9 @@ classification:
     xgboost: {n_estimators: 250, max_depth: 3, learning_rate: 0.03, min_child_weight: 8,
               subsample: 0.8, colsample_bytree: 0.8, reg_lambda: 10.0, reg_alpha: 0.1,
               objective: 'binary:logistic', eval_metric: logloss, n_jobs: 2, random_state: 42}
-    oblique_tree: {max_depth: 6, min_samples_leaf: 10, max_features: sqrt, feature_combinations: 2.0, random_state: 42}
-    oblique_random_forest: {n_estimators: 300, max_depth: 8, min_samples_leaf: 5, max_features: sqrt,
-                            feature_combinations: 2.0, n_jobs: -1, random_state: 42}
+    oblique_tree: {n_components: 20, density: 0.3, max_depth: 6, min_samples_leaf: 10, random_state: 42}
+    oblique_random_forest: {n_estimators: 300, max_samples: 0.8, n_components: 20, density: 0.3,
+                            max_depth: 8, min_samples_leaf: 10, n_jobs: -1, random_state: 42}
     blend_lr_et: {}
     blend_lr_svm_et: {}
   ensemble_members:
@@ -635,19 +638,18 @@ classification:
   # past_return_rate, from training purchases whose 90-day window had closed before the row
   # (date < row date - horizon_days). Fitted inside the pipeline on each fold's labels only
   past_labels: {use: false, horizon_days: 90}
-  # Optuna + nested temporal CV on the selection metric (`python main.py` runs it when enabled;
-  # slow: n_trials x inner_splits fits per outer fold)
+  # Optuna tunes ranking by ROC-AUC; nested recent-OOF threshold selection maximises F1.
   tuning:
     enabled: true
-    metric: f1                     # may use roc_auc instead; ranking remains selection_metric
+    metric: roc_auc                # alternatively log_loss; selection_metric remains f1
     min_inner_train_rows: 200      # shared eligibility: avoids tiny early inner folds (SVM calibration)
-    n_trials: 30
+    n_trials: 40                   # final study on all development rows
+    nested_n_trials: 20            # each outer fold has its own study
     inner_splits: 3
     random_state: 42
     search_spaces:
       logistic_regression:
         model__C: {type: float, low: 0.0001, high: 100.0, log: true}
-        model__class_weight: {type: categorical, choices: [null, balanced]}
       knn:
         # Bounded by the smallest early inner training set in the default protocol.
         model__n_neighbors: {type: int, low: 3, high: 25}
@@ -656,7 +658,6 @@ classification:
       svm:
         model__C: {type: float, low: 0.01, high: 100.0, log: true}
         model__gamma: {type: float, low: 0.0001, high: 1.0, log: true}
-        model__class_weight: {type: categorical, choices: [null, balanced]}
       decision_tree:
         model__max_depth: {type: int, low: 2, high: 12}
         model__min_samples_leaf: {type: int, low: 1, high: 50, log: true}
@@ -687,14 +688,17 @@ classification:
         model__reg_lambda: {type: float, low: 0.01, high: 20.0, log: true}
         model__reg_alpha: {type: float, low: 0.0001, high: 10.0, log: true}
       oblique_tree:
-        model__max_depth: {type: int, low: 2, high: 16}
-        model__min_samples_leaf: {type: int, low: 2, high: 30}
-        model__feature_combinations: {type: categorical, choices: [1.0, 1.5, 2.0, 3.0]}
+        model__projection__n_components: {type: int, low: 5, high: 40}
+        model__projection__density: {type: float, low: 0.1, high: 0.5}
+        model__tree__max_depth: {type: int, low: 3, high: 12}
+        model__tree__min_samples_leaf: {type: int, low: 5, high: 100, log: true}
       oblique_random_forest:
         model__n_estimators: {type: int, low: 100, high: 500}
-        model__max_depth: {type: categorical, choices: [null, 5, 8, 12, 16]}
-        model__min_samples_leaf: {type: int, low: 2, high: 30}
-        model__feature_combinations: {type: categorical, choices: [1.0, 1.5, 2.0, 3.0]}
+        model__max_samples: {type: float, low: 0.5, high: 1.0}
+        model__estimator__projection__n_components: {type: int, low: 5, high: 40}
+        model__estimator__projection__density: {type: float, low: 0.1, high: 0.5}
+        model__estimator__tree__max_depth: {type: int, low: 3, high: 12}
+        model__estimator__tree__min_samples_leaf: {type: int, low: 5, high: 100, log: true}
       blend_lr_et:
         lr__model__C: {type: float, low: 0.0001, high: 100.0, log: true}
         et__model__max_depth: {type: categorical, choices: [null, 5, 8, 12, 16]}

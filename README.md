@@ -18,7 +18,7 @@ Customers unlikely to return can be targeted with retention incentives; customer
 | Classification | Logistic regression (tuned: `C = 0.0135`, balanced class weights) | accuracy **0.712**, ROC-AUC 0.778 (nested CV) | accuracy **0.705**, ROC-AUC 0.782 | recency rule 0.668; majority class 0.553 |
 | Regression | Random forest (target in euros) | RMSE **1937** ± 161 | — | dummy RMSE 2472 |
 
-`config.yaml` still runs the untuned logistic regression; the tuned settings come from notebook 07. After the time-dependent corrections of 2026-12-02 (gap rows used as customer history, development rows kept in date order) the configured pipelines score CV accuracy **0.711** (ROC-AUC 0.775) and RMSE **€1935**. The table above predates those corrections and awaits a rerun ([details](docs/evaluation_corrections.md#time-dependent-data-corrections--2026-12-02)).
+The table is historical, not a selection under the current F1 protocol. The older tuned settings come from notebook 07. After the time-dependent corrections of 2026-12-02 (gap rows used as customer history, development rows kept in date order) the configured pipelines score CV accuracy **0.711** (ROC-AUC 0.775) and RMSE **€1935**. The table above predates those corrections and awaits a rerun ([details](docs/evaluation_corrections.md#time-dependent-data-corrections--2026-12-02)).
 
 **Integration update (2026-12-04):** `active_windows` is now in both task recipes, following the feature ablations in notebook 06 §§13–14. All earlier modelling additions are retained. The saved performance numbers predate this feature integration; rerun development CV before interpreting them as current scores. Historical ablations use the archived configuration in `docs/experiments/pre_adoption_config.yaml`.
 
@@ -37,7 +37,9 @@ pip install -r requirements.txt
 ```bash
 python main.py                          # both tasks
 python main.py --task classification    # or: --task regression
-python tests/test_pipeline.py           # 42 automated pipeline checks
+python tests/test_pipeline.py           # automated pipeline checks
+python tests/test_classification_config.py  # config, oblique models, calibration and export
+python tests/test_nested_selection.py       # nested threshold and leakage checks
 ```
 
 For each task, `main.py` loads and validates the data, cleans it, sets the locked test set aside, cross-validates the configured pipeline against a dummy baseline, optionally tunes it (Optuna + nested CV), refits it, saves it, and writes the test.csv predictions.
@@ -56,11 +58,36 @@ Every rule and modelling choice lives in [`config.yaml`](config.yaml), with comm
 
 | To… | Edit |
 |---|---|
-| change the model | `<task>.model.type` and `params` (dummy, logistic_regression / ridge, knn, svm, decision_tree, random_forest, extra_trees, gradient_boosting, hist_gradient_boosting, xgboost) |
+| change the model | `<task>.model.type` and `params` (dummy, logistic_regression / ridge, knn, svm, decision_tree, random_forest, extra_trees, gradient_boosting, hist_gradient_boosting, xgboost; classification also supports oblique_tree, oblique_random_forest, blend_lr_et, blend_lr_svm_et) |
 | enable tuning | `<task>.tuning.enabled: true` (search spaces in `<task>.tuning.search_spaces`) |
 | change the metrics | `<task>.metrics`, `<task>.selection_metric` |
 | change the recipe | `<task>.preprocessing` or the shared `preprocessing` section (encoder, scaler, imputation, `exclude_features`, `selection`) |
-| final evaluation | `test_set.evaluate: true`, then `refit_on_all_rows: true` to refit on every labelled row |
+| final evaluation | `test_set.evaluate: true`, then `refit_on_all_rows: true` to refit on development + locked test (embargoed rows excluded) |
+
+### Classification protocol update — Blocks A and B (2026-12-06)
+
+The classification registry now implements `oblique_tree` as
+`SparseRandomProjection → DecisionTreeClassifier`, and `oblique_random_forest`
+as `BaggingClassifier` over independently seeded copies of that pipeline.
+Both are placed after the unchanged shared preprocessing, so projection matrices
+are fitted inside each training fold. This is the classroom-style construction,
+not the node-wise SPORF algorithm of [Tomita et al. (2020), *Sparse Projection
+Oblique Randomer Forests*, JMLR 21(104), 1–39](https://www.jmlr.org/papers/v21/18-664.html).
+No `treeple` dependency is required. Previous treeple scores and submissions are
+historical and must not be attributed to these models.
+
+The common development protocol is 5 expanding-window folds, a 90-day gap,
+20 Optuna trials per outer fold and 40 final trials. Optuna maximises ROC-AUC
+(log-loss is also available), while the selection metric is F1. Brier and
+log-loss are reported as positive errors. Balanced class weights have been
+removed from the production search spaces; historical notebook ablations remain
+as evidence, not as the final configuration. Block B selects fold-specific thresholds on recent inner OOF predictions and a separate deployment threshold on recent outer OOF predictions. The root threshold 0.5 is provisional; the frozen run configuration contains the actual chosen value.
+
+`results/runs.csv` retains historical rows; new classification rows carry
+`protocol=projection_v2_nested_f1` and the printed scoreboard filters to
+that protocol. Filter on the protocol for comparisons, and use the archived
+config and run identifier to recover the exact model. `submission.csv` always
+represents the latest run. Both holdout flags are disabled for experiments.
 
 ---
 
@@ -93,7 +120,7 @@ Shared logic is implemented once in `src/`; each task package holds only what di
 | `04_outlier_detection` | data errors vs valid extremes; transformations and row removal tested in temporal CV |
 | `05_pipeline_and_models` | preprocessing recipe, encoder × scaler comparison, first model comparison |
 | `06_feature_engineering_selection` | redundancy, relevance, permutation importance, engineered features, feature selection |
-| `07_classification_modelling` | baselines, 8 tuned classifiers, metric comparison, final model, threshold and business value, SHAP / LIME, drivers of return |
+| `07_classification_modelling` | nested F1 comparison, thresholds, calibration, segments and ablations (explainability pending Block C) |
 | `07_dashboard_export` | cleaned purchases and customers for the dashboard |
 | `11_time_dependent_checks` | "could we have known this at prediction time?": walk-forward retraining cadence, customer-history policy, hidden shuffles, past-label and calendar features, feature lists learned in CV, customer-table snapshot audit, what each leak was worth |
 
@@ -141,12 +168,9 @@ Full details, with counts and evidence for every rule: [preprocessing reference]
 
 ### Classification modelling
 
-[Notebook 07](notebooks/07_classification_modelling.ipynb) compares two baselines and eight model families (logistic regression, k-NN, SVM, decision tree, random forest, extra trees, histogram gradient boosting, XGBoost), each tuned with Optuna and scored by nested temporal CV.
+[Notebook 07](notebooks/07_classification_modelling.ipynb) is the current development-only protocol: seven candidates (LR, SVM, oblique tree, RF, ET, oblique RF and LR+SVM+ET), identical preprocessing, nested temporal ROC-AUC tuning (20 per outer fold), and F1 thresholds selected on the latest 18 months of inner OOF predictions. It reports fold dates, always-returns F1, Brier, calibration and segment diagnostics; comparison uses an approximate corrected paired t-test and a predeclared one-SE simplicity order. The selected candidate receives 40 final trials; its deployment threshold is selected from recent outer OOF rows. No final scores are claimed until the notebook is rerun. The historical accuracy/F1 experiments are archived in [historical notebook](docs/experiments/07_classification_modelling_historical.ipynb); do not rerun its holdout analyses. Balanced class weights are excluded because the historical marginal gain did not justify underpredicting returners; thresholds control the operating point. Campaign, SHAP and LIME will use fold-local development predictions in Block C. F1 is the project selection metric; the official Kaggle metric must be confirmed separately.
 
-- **Model choice:** six models lie within 0.013 accuracy of each other. SVM has the best mean (0.718) but beats logistic regression on only 4 of 5 folds, with the same ROC-AUC and calibration, so the simpler, exactly explainable **logistic regression** is kept; SVM remains the challenger.
-- **Threshold:** 0.5 for the accuracy-scored Kaggle submission. For a retention campaign, the profit-optimal threshold follows `1 − C/(uV)` (≈ 0.52 with a €50 incentive and 10 % uplift); contacting the 20 % lowest-scored customers reaches 37 % of those who would not return.
-- **Drivers of return** (SHAP, LIME, permutation importance): recent purchase frequency dominates, followed by spend history and purchase rhythm. Long usual gaps between purchases, a low purchase rate for the customer's tenure and large one-off purchases lower the probability of return.
-- **Caveat:** the return rate swings between quarters (0.41–0.60 in the last 18 development months; about 60 % in the locked period). Re-checked on recent data in notebook 11 §1: 0.5 stays the accuracy-best threshold for the configured model, while the *balanced* tuned model predicts only 39–49 % returners against 49–52 %.
+Run `python main.py --task classification` for one configured candidate. It saves fold-specific decisions and `frozen_config.yaml` in the run folder. The latter fixes the exact model parameters and threshold; keep both holdout flags false during experimentation. The CLI refuses locked-test evaluation while tuning or threshold optimization is enabled. `untuned` in the CLI scoreboard is the original configured-threshold baseline, not a threshold-matched estimate of the tuning gain. Once decisions are final, use `python main.py --task classification --config path/to/frozen_config.yaml` with the holdout flags deliberately enabled in that file. Do not compare the frozen model's retrospective CV against nested scores. The locked test was examined historically and is not an untouched independent check. `predict.py` uses the saved model and matching frozen config (no retraining).
 
 ### Time-dependent data
 
@@ -165,7 +189,7 @@ Every split, fill, feature and label is checked with one question: **at the mome
 | Master data is a snapshot: each field must be knowable on the purchase date | registration year consistent; profile completeness unrelated to future activity; geography assumed stable |
 | A leak can also *lower* a score (train/serve mismatch) | nb11 §7 |
 
-**Limitation:** the feature exclusions were chosen in notebook 06 with statistics over the whole development set. For classification, selection learned inside the CV reproduces their gain. For regression it does not: the fixed lists are €3.3 RMSE better than no exclusions, and in-CV selectors are not. Read that small gain as an upper bound; the locked test set is the unbiased check.
+**Limitation:** the feature exclusions were chosen in notebook 06 with statistics over the whole development set. For classification, selection learned inside the CV reproduces their gain. For regression it does not: the fixed lists are €3.3 RMSE better than no exclusions, and in-CV selectors are not. Read that small gain as an upper bound; the locked test set has already been examined in notebook 07 and is not an independent unbiased check; use development-only temporal validation for further decisions.
 
 ---
 
