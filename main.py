@@ -128,6 +128,7 @@ def run_task(config: dict, task: str, run: str) -> None:
     validation = final_scores[f"validation_{metric}"]
     row = {"run": run, "task": task, "model": model_cfg["type"], "tuned": bool(study),
            "encoder": prep_cfg["encoder"], "scaler": prep_cfg["scaler"],
+           "transform": prep_cfg.get("numeric_transform", "none"),
            "params": str(model_cfg.get("params")), "tuned_params": str(study.best_params) if study else "",
            "metric": metric, "mean": validation.mean(), "std": validation.std(ddof=1),
            "untuned": untuned, "floor": floor,
@@ -135,7 +136,7 @@ def run_task(config: dict, task: str, run: str) -> None:
     runs = save_scores(output.get("scoreboard", "results/runs.csv"), row)
     board = (runs[runs["task"] == task]
              .sort_values("mean", ascending=not higher)
-             [["run", "model", "tuned", "encoder", "scaler", "mean", "std", "untuned", "floor"]]
+             .reindex(columns=["run", "model", "tuned", "encoder", "scaler", "transform", "mean", "std", "untuned", "floor"])
              .rename(columns={"mean": metric}).head(10)
              .to_string(index=False, float_format=lambda v: f"{v:.4f}"))
     print(f"\nScoreboard ({task}, best first)\n{board}")

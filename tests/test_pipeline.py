@@ -188,6 +188,17 @@ def test_numeric_transforms_follow_original_unit_imputation_and_fit_only_trainin
     extreme["spend_365d"] = 100000.
     assert cap_prep.transform(extreme)[0, 3] == 85.
     assert cap.upper_limits_[3] == 85., "prediction must not relearn quantiles"
+    def transform_step(value):   # the unfitted numeric pipeline's transform step
+        numeric_pipeline = {name: step for name, step, _ in
+                            build_preprocessor({**recipe, "numeric_transform": value}).transformers}["numeric"]
+        return numeric_pipeline.named_steps["outlier_transform"]
+    assert isinstance(transform_step("log1p"), SkewLog1p), "config.yaml names the transform"
+    assert transform_step("none") == "passthrough"
+    try:
+        build_preprocessor({**recipe, "numeric_transform": "sqrt"})
+        raise AssertionError("an unknown numeric_transform must be rejected")
+    except ValueError:
+        pass
 
 
 def test_paired_comparisons_are_descriptive_and_directional():

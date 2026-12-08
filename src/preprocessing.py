@@ -31,6 +31,8 @@ from sklearn.preprocessing import (
 )
 from category_encoders import CountEncoder
 
+from src.outliers import SkewLog1p
+
 
 def split_features_target(df: pd.DataFrame, data_config: dict, target: str):
     """
@@ -415,6 +417,23 @@ def build_categorical_imputer(imputation: dict, categorical_features):
     ], verbose_feature_names_out=False)
 
 
+NUMERIC_TRANSFORMS = ("none", "log1p")
+
+
+def build_numeric_transform(numeric_transform, numeric_features):
+    """The numeric step between imputation and scaling (`preprocessing.numeric_transform`):
+    "none" / None -> passthrough; "log1p" -> `SkewLog1p`, which picks, on the training rows
+    only, the non-negative columns with skewness above 2 (heavy-tailed amounts, counts and gaps) and
+    logs them, so their extreme values no longer set the scale. An estimator is cloned as is."""
+    if numeric_transform is None or numeric_transform == "none":
+        return "passthrough"
+    if numeric_transform == "log1p":
+        return SkewLog1p(list(numeric_features))
+    if isinstance(numeric_transform, str):
+        raise ValueError(f"Unknown numeric_transform: {numeric_transform}. Options: {list(NUMERIC_TRANSFORMS)}")
+    return clone(numeric_transform)
+
+
 def build_preprocessor(preprocessing_config: dict) -> ColumnTransformer:
     """
     Factory: the leak-safe ColumnTransformer described by config.yaml's `preprocessing`
@@ -447,8 +466,7 @@ def build_preprocessor(preprocessing_config: dict) -> ColumnTransformer:
             column_imputers=imputation.get("column_imputers", {}), fit_rows=imputation.get("fit_rows", {}),
         )),
         # Formulas/bounds above must see euros, days and counts in their original units.
-        ("outlier_transform", clone(preprocessing_config["numeric_transform"])
-         if preprocessing_config.get("numeric_transform") is not None else "passthrough"),
+        ("outlier_transform", build_numeric_transform(preprocessing_config.get("numeric_transform"), numeric_features)),
         ("scale", scaler),
     ])
 

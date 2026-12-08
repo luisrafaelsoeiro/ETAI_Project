@@ -511,6 +511,9 @@ preprocessing:
   # shared default; each task overrides it. Refreshed encoder/scaler grid: nb05 2.
   encoder: target                     # onehot | ordinal | count | target
   scaler: robust                      # none | standard | minmax | robust
+  # between imputation and scaling; log1p logs the non-negative columns whose training-fold
+  # skewness is above 2 (heavy-tailed amounts, counts and gaps)
+  numeric_transform: none             # none | log1p
   # columns removed from the feature lists of BOTH tasks: no signal (mutual information below the
   # shuffled-target noise floor, importance ~0; the exploration finds them dominated by one category).
   # Putting them back makes the regression RMSE 0.2 lower, 1.4 higher and 1.2 higher, and the
@@ -543,8 +546,10 @@ classification:
     - {type: logistic_regression, params: {max_iter: 2000}}
     - {type: decision_tree, params: {max_depth: 5, random_state: 42}}
     - {type: random_forest, params: {n_estimators: 300, min_samples_leaf: 5, n_jobs: -1, random_state: 42}}
-  # nb05 2 refreshed: target + minmax has the best mean but improves only 2/5 folds.
-  # Retain target + standard as a reference; nb06 full feature ablations await rerun.
+  # nb05 2 (2026-12-08, encoder x scaler x numeric_transform): log1p on the skewed features
+  # raises accuracy for all 16 encoder x scaler pairs. Plain standard scaling let their extreme values
+  # set the scale (the consistency-rule check). target + minmax + log1p: 0.7195 vs 0.7117 for
+  # target + standard, better on 4/5 folds; minmax beats standard under log1p on 4/5 folds.
   # nb03 4: retain median / most frequent as a reference, not a demonstrated optimum.
   # The excluded columns retain the earlier feature list; reassess with shortlisted models.
   # nb06 9.1: the 6 excluded columns (3 shared) take the model from 35 to 29 columns, accuracy +0.0024
@@ -554,13 +559,15 @@ classification:
   # from the count; to be confirmed on each final model before it is excluded
   preprocessing:
     encoder: target
-    scaler: standard
+    scaler: minmax
+    numeric_transform: log1p
     exclude_features: [document_series, shipping_cost, invoice_count_current_purchase]
     # nb06 13: +0.0024 accuracy (Logistic Regression), +0.0031 (Extra Trees),
     # with F1 and ROC-AUC gains in both; exploratory, not locked-test evidence.
     # One common feature list for all classifiers; section 14 also supports regression adoption.
     extra_numeric_features: [active_windows]
-  # Working reference model; full nb05 model ranking awaits rerun under the corrected protocol.
+  # nb05 3 (2026-12-08, target + minmax + log1p): accuracy 0.7195, 0.0119 ahead of the random forest
+  # (3/5 folds, 1 tie); C = 1 is min-max's best C (nb05 2).
   # types: dummy | logistic_regression | decision_tree | random_forest | gradient_boosting |
   #        hist_gradient_boosting | xgboost
   model: {type: logistic_regression, params: {max_iter: 2000}}
@@ -607,11 +614,14 @@ regression:
     - {type: ridge, params: {alpha: 1.0}}
     - {type: decision_tree, params: {max_depth: 5, random_state: 42}}
     - {type: random_forest, params: {n_estimators: 300, min_samples_leaf: 5, n_jobs: -1, random_state: 42}}
-  # nb05 2 refreshed: target + minmax has the lowest Ridge RMSE in the 16-recipe grid.
-  # This supports the linear-model reference, not a best recipe for every regressor.
+  # nb05 2 (2026-12-08): target + minmax + log1p has the lowest Ridge RMSE in the 32-recipe grid
+  # (2000.11 vs 2025.67 euros without log1p, better on 3/5 folds; log1p lowers the mean RMSE for 15/16
+  # pairs). This supports the linear-model reference; the forest splits on the order of values, so
+  # log1p barely changes it.
   preprocessing:
     encoder: target
     scaler: minmax
+    numeric_transform: log1p
     # Features retained from earlier nb06 comparisons; full ablations await rerun.
     # nb02 12: + profile completeness and "customer before the records"
     # nb06 14: RMSE gain of 7.5595 (Ridge) and 1.0523 (Random Forest); small, exploratory.
@@ -636,7 +646,8 @@ regression:
       # Reconstruction of masked observed values alone does not establish predictive gain.
       column_imputers:
         spend_365d: {strategy: formula, expression: "purchase_count_365d * prior_mean_purchase_value"}
-  # Working reference forest and untransformed target; nb05 full comparisons await rerun.
+  # nb05 3 (2026-12-08): random forest RMSE 1939.1, 61.0 euros ahead of Ridge (4/5 folds); a log1p
+  # target is worse for every regressor (forest 2330.0, worse on 5/5 folds).
   # target_transform: none | log1p (assess errors back in euros).
   # types: dummy | ridge | decision_tree | random_forest | gradient_boosting |
   #        hist_gradient_boosting | xgboost

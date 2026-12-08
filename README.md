@@ -2,11 +2,13 @@
 
 > **Evaluation update — 2026-11-15.** History filling now runs inside each fit, including nested tuning and holdout evaluation. Outlier transforms now run after bounded imputation in original units. The 2SE significance interpretation was withdrawn. Numerical ablations/model rankings below are **historical pre-correction results unless explicitly refreshed**; they do not establish current superiority or equivalence. The configured recipes remain provisional. See [the correction and validation record](docs/evaluation_corrections.md).
 >
-> Refreshed configured-model CV (5 temporal folds, 90-day gap): classification accuracy **0.709505 ± 0.016838 SD**; regression RMSE **1937.329331 ± 160.594639 SD**. Both CLI runs saved/reloaded their models and produced all **986** test predictions. No holdout score was inspected in this correction run.
+> Configured-model CV, `python main.py` run 20261208_100807 (5 temporal folds, 90-day gap): classification accuracy **0.7195 ± 0.0165 SD**; regression RMSE **1939.10 ± 163.33 SD**. Both runs saved/reloaded their models and produced all **986** test predictions. No holdout score was inspected.
 
 > **Controlled experiments — 2026-11-16:** purchase-category history × mode/Missing, plus legacy versus tax-inclusive `ticket_vs_usual`, were tested on the five development folds. Regression repeats three forest seeds. No alternative improved on every fold; current category policies and feature lists remain unchanged. The candidate ratio now uses a coherent tax-inclusive definition but stays outside both models. See [results, reconstruction checks and replay commands](docs/preprocessing_experiments.md) (notebook 03 §15 and notebook 06 §12).
 
 **Refreshed recipe comparisons — 2026-11-16:** the 32 encoder/scaler recipes and expanded KNN sensitivity test are executed. Classification minmax has the best grid mean but loses three folds; KNN k=3 improves four and ties one. Ridge target + minmax leads its grid. Regression KNN gains are tiny, while removing the spend estimate is a candidate for model-specific assessment. Defaults remain references; see [scope, results and evidence](docs/recipe_comparisons.md).
+
+**Skewed-feature transform — 2026-12-08:** both recipes now log the skewed numeric columns before scaling (`numeric_transform: log1p`), and classification moves from standard to min-max scaling. `log1p` raises the mean score of all 16 classification and 15 of 16 regression encoder × scaler pairs; with C/alpha tuned per recipe the scalers nearly tie (§9). Notebook 05 sections 2–4 were re-run: logistic regression accuracy 0.7195, random forest RMSE 1939.1 (§11). `python main.py` was re-run with these recipes (run 20261208_100807): the same CV scores, refreshed models and 986 test.csv predictions.
 
 **Why these preprocessing choices?** See the [decision register](docs/preprocessing_decisions.md) for each rule or modelling hypothesis, alternatives, numerical evidence, provisional decisions and comparisons still awaiting execution. Data definitions and empirical modelling choices have different justifications.
 
@@ -330,7 +332,7 @@ The [decision register](docs/preprocessing_decisions.md) links the definitions, 
   * All 196 lie at most 90 days before that customer's last visible training purchase (119 customers); only 128 of 3,425 occasions with observed spend lie in that zone. For 176 of the 196, a later purchase is directly visible within 90 days in train [03 §1.1].
 
   **[Inference]** Incomplete coverage of the spend horizon is a possible explanation; the extraction process and customer-specific observation ends are unknown. The pattern does not establish MAR versus MNAR or prove a wrong classification label. Similar global date ranges do not rule out customer-relative time patterns. Distance to the last purchase is retrospective, not a model input. Targets are never imputed; a partial sum of visible future purchases does not establish the full 90-day amount. The regressor trains only on repeat purchasers with an observed spend (`regression.row_filter`), and its preprocessing is fitted on those rows only. This update changes the diagnosis, not that filtering rule.
-* **Target transform:** fitting on `log1p(spend)` (skew 2.4 → −0.6) is worse under the former 2SE heuristic in RMSE for ridge (+733) and the chosen random forest (+385, all 5 folds). A log-scale model predicts close to the median and underestimates large spenders. So the target stays in euros (`target_transform: none`).
+* **Target transform:** fitting on `log1p(spend)` (skew 2.4 → −0.6) is worse in RMSE for ridge (+138, 4/5 folds) and the chosen random forest (+391, all 5 folds) [05 §3, 2026-12-08]. A log-scale model predicts close to the median and underestimates large spenders. So the target stays in euros (`target_transform: none`).
 
 ### 3. Inconsistencies [01 §5.2, §8]
 
@@ -409,7 +411,7 @@ The outlier analysis separates **data errors** from **valid extremes**. Its prin
 | Option | Classification | Regression | Decision |
 |---|---|---|---|
 | Logical rules | Impossible combinations → missing → fitted imputation | Same | Retain for validity |
-| `log1p` | +0.0065 accuracy, better on 4/5 folds | 0.08 euros lower RMSE, 3/5 | Leave off; classification candidate, mixed folds |
+| `log1p` | +0.0065 accuracy, better on 4/5 folds | 0.08 euros lower RMSE, 3/5 | Adopted on 2026-12-08 for both tasks after the 32-recipe grid (§9) |
 | Winsorise 1%–99% | +0.0060 accuracy, 3/5 | 1.64 euros higher RMSE, 1/5 | Leave off |
 | Winsorise 0.5%–99.5% | +0.0065 accuracy, 3/5 | 0.27 euros lower RMSE, 2/5 | Leave off |
 | Robust scaler | +0.0002 accuracy, 3/5 | 0.62 euros lower RMSE, 5/5 | Consistent regression screen passes, but only 0.032% relative change; keep current scaler |
@@ -444,7 +446,7 @@ See [scikit-learn's discussion of dependent CV scores](https://scikit-learn.org/
 
 | Step | Classification | Regression | What it does |
 |---|---|---|---|
-| `numeric` | 23 amount, count and history columns | 24 amount, count and history columns + `purchase_month`, `purchase_weekday`, `years_as_customer`, `profile_completeness` | `RowBoundedImputer` (§2.7): median learned without structural zeros (regression: `spend_365d` = count × mean first), imputed values kept within the row's limits → optional numeric transform (outlier experiments only, off by default) → scaler (standard / min-max) |
+| `numeric` | 23 amount, count and history columns | 24 amount, count and history columns + `purchase_month`, `purchase_weekday`, `years_as_customer`, `profile_completeness` | `RowBoundedImputer` (§2.7): median learned without structural zeros (regression: `spend_365d` = count × mean first), imputed values kept within the row's limits → `log1p` on the skewed columns (`numeric_transform`) → min-max scaler |
 | `categorical` | 3 transaction categories (`payment_type`, `salesperson`, `transport_method`) | 4 transaction categories (+ `document_series`) + 3 customer-table categories | imputer (most frequent / `"Missing"`) → rare-category grouping (off) → target encoder |
 | `indicators` | `MissingIndicator` on `spend_365d` | the same | 0/1 column for each `mnar_indicator_sources` column, computed on the **original** column before the imputer fills it |
 | `flags` | `is_first_purchase`, `has_gap_history` | the same | passed through |
@@ -494,16 +496,16 @@ See [scikit-learn's discussion of dependent CV scores](https://scikit-learn.org/
   33. experimental history variants are independent copies and keep date-gap recovery/profile imputation unchanged;
   34. the candidate ticket ratio uses tax-inclusive amounts, handles zero history, and stays outside the current feature lists.
 
-### 9. Encoder × scaler [05 §2]
+### 9. Encoder × scaler × numeric transform [05 §2]
 
-**Refreshed 2026-11-16:** all 16 combinations per task completed on the same five temporal folds with current features, imputation and frozen history. Comparison models: logistic regression / Ridge. Per-fold CSVs and provenance: [recipe comparisons](docs/recipe_comparisons.md).
+**Refreshed 2026-12-08:** 4 encoders × 4 scalers × `none`/`log1p` = 32 recipes per task on the same five temporal folds, with current features, imputation and frozen history. Comparison models: logistic regression / Ridge. The reason for the transform: with standard scaling, the heavy tails of the skewed spend features set their scale. `log1p` (on the non-negative columns whose training-fold skewness is above 2) removes that. Per-fold CSVs: [recipe comparisons](docs/recipe_comparisons.md).
 
-| Task / comparison model | Reference | Best mean in grid | Interpretation |
+| Task / comparison model | Previous recipe | Adopted recipe | Interpretation |
 |---|---|---|---|
-| Classification / logistic regression | target + standard: accuracy 0.709505 | target + minmax: 0.714041 | +0.004536 on average, but better on only 2/5 folds. Keep the reference; minmax is a candidate for modelling experiments. |
-| Regression / Ridge | target + minmax: RMSE 2032.6187 euros | same reference | Best mean in this grid; beats target + standard and robust on every fold. This is not the random forest's score. |
+| Classification / logistic regression | target + standard: accuracy 0.7117 | target + minmax + log1p: 0.7195 | +0.0079, better on 4/5 folds. `log1p` raises all 16 encoder × scaler pairs. |
+| Regression / Ridge | target + minmax: RMSE 2025.67 euros | target + minmax + log1p: 2000.11 | 25.55 euros better, 3/5 folds. `log1p` raises 15 of 16 pairs. This is not the random forest's score. |
 
-Differences are descriptive, not significance/equivalence results. Scaling interacts with regularisation at fixed C/alpha; revisit preprocessing with shortlisted models. The grid did not change the configuration.
+**C / alpha check.** With C or alpha chosen per recipe (0.001 to 100), the scalers nearly tie (classification 0.7186–0.7212, Ridge 1969.6–1976.0 euros with `log1p`), so most of min-max's lead at fixed C = 1 was regularisation. `log1p` still helps every scaler at its best value, by less (+0.004 to +0.006 accuracy, 9 to 45 euros). Differences are descriptive, not significance/equivalence results.
 
 ### 10. Alternative imputers [03 §4, §11–12]
 
@@ -520,19 +522,19 @@ For categorical fallbacks, the controlled history × mode/Missing experiment is 
 
 ### 11. Recipe + model = one Pipeline [05 §3–4]
 
-Mean temporal-CV scores on the development set, with each task's final recipe (`notebooks/05_preprocessing_and_models.ipynb`, section 4):
+Mean temporal-CV scores on the development set, with each task's final recipe (`notebooks/05_pipeline_and_models.ipynb`, section 4, re-run on 2026-12-08):
 
 | Model | Classification accuracy (train / validation) | Regression RMSE (train / validation) |
 |---|---|---|
 | Dummy (floor to beat) | 0.553 / 0.553 | 1940 / 2472 |
-| Logistic regression / ridge | 0.708 / **0.708** | 1485 / 2056 |
-| Decision tree (depth 5) | 0.738 / 0.652 | 1201 / 2371 |
-| Random forest (300 trees) | 0.850 / 0.708 | 985 / **1942** |
+| Logistic regression / ridge | 0.716 / **0.7195** | 1500 / 2000 |
+| Decision tree (depth 5) | 0.739 / 0.647 | 1199 / 2349 |
+| Random forest (300 trees) | 0.866 / 0.708 | 988 / **1939** |
 
-*These scores were computed before the exclusions of §5 (35 and 44 model columns before, 29 and 38 after). The scores of the final models after them are in the Best Model table (classification accuracy 0.710, regression RMSE 1936); notebook 05 is to be re-run.*
+*Recipes: target encoding + `log1p` on the skewed columns + min-max scaling for both tasks (§9), with the current feature lists.*
 
-* **Classification → logistic regression.** It beats the dummy by 0.155, with no train/validation gap. The random forest ties it (0.0005 ahead, SE 0.0035, better on 2 of 5 folds) and overfits, so the simpler model stays.
-* **Regression → random forest, target in euros.** It has the lowest RMSE (R² ≈ 0.33), 529 RMSE below the dummy and 113 below ridge, and it overfits, which tuning should address. A quick Optuna run on the same folds (notebook 03, section 12) gained only about 4 RMSE.
+* **Classification → logistic regression.** It beats the dummy by 0.167, with no train/validation gap, and is 0.0119 ahead of the random forest (better on 3/5 folds, 1 tie), which overfits. With the previous recipe the two were tied: `log1p` helps the linear model, not the forest.
+* **Regression → random forest, target in euros.** It has the lowest RMSE (R² ≈ 0.33), 532 RMSE below the dummy and 61 below ridge (4/5 folds), and it overfits, which tuning should address. A quick Optuna run on the same folds (notebook 03, section 12) gained only about 4 RMSE.
 
 The main metric is accuracy for classification and RMSE for regression (`<task>.metric`). F1, ROC-AUC, MAE and R² are also reported.
 
@@ -613,7 +615,7 @@ The gain is **correctness**, not score: values recovered exactly instead of impu
 
 | Task | Model | Recipe | Validation score | Dummy |
 |---|---|---|---|---|
-| Classification | Logistic regression | 26 of the 32 original features (6 without signal, §5); median / most frequent; target encoding + standard scaling; `spend_365d` missing indicator; history fill, row limits, medians without structural zeros (§2.5, §2.7) | accuracy 0.710 | 0.553 |
-| Regression | Random forest (target in euros) | 28 of the 32 original features (4 without signal, §5) + date parts + cleaned customer table (geography codes, years as customer, profile completeness); median / `"Missing"`, `spend_365d` = count × mean; target encoding + min-max scaling; `spend_365d` missing indicator; history fill, row limits, medians without structural zeros (§2.5, §2.7) | RMSE 1937 (see the refreshed figures at the top) | 2472 |
+| Classification | Logistic regression | 26 of the 32 original features (6 without signal, §5); median / most frequent; target encoding + `log1p` on skewed columns + min-max scaling; `spend_365d` missing indicator; history fill, row limits, medians without structural zeros (§2.5, §2.7) | accuracy 0.7195 (notebook 05 §3) | 0.553 |
+| Regression | Random forest (target in euros) | 28 of the 32 original features (4 without signal, §5) + date parts + cleaned customer table (geography codes, years as customer, profile completeness); median / `"Missing"`, `spend_365d` = count × mean; target encoding + `log1p` on skewed columns + min-max scaling; `spend_365d` missing indicator; history fill, row limits, medians without structural zeros (§2.5, §2.7) | RMSE 1939 (notebook 05 §3) | 2472 |
 
 The locked test set has not been scored yet. The fitted pipelines are in `models/` after `python main.py`.

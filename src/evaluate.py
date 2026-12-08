@@ -125,18 +125,25 @@ def cv_report(fold_scores: pd.DataFrame, metrics: list, selection_metric: str, t
 
 
 def compare_encoders_scalers(preprocessing_config, model_factory, X, y, folds, scoring: dict, metric: str,
-                             encoders, scalers) -> tuple:
+                             encoders, scalers, transforms=None) -> tuple:
     """
     Scores every encoder x scaler pair on the SAME folds. Returns
     (ranking table, {(encoder, scaler): per-fold validation scores}) -- the per-fold scores
-    make a paired comparison possible.
+    make a paired comparison possible. With `transforms` (`numeric_transform` values such as
+    "none" / "log1p"), every encoder x scaler x transform triple is scored instead, keyed
+    (encoder, scaler, transform), and the table gains a `transform` column.
     """
-    variants = {(encoder, scaler): {**preprocessing_config, "encoder": encoder, "scaler": scaler}
-                for encoder, scaler in itertools.product(encoders, scalers)}
+    if transforms is None:
+        variants = {(encoder, scaler): {**preprocessing_config, "encoder": encoder, "scaler": scaler}
+                    for encoder, scaler in itertools.product(encoders, scalers)}
+    else:
+        variants = {(encoder, scaler, transform): {**preprocessing_config, "encoder": encoder, "scaler": scaler,
+                                                   "numeric_transform": transform}
+                    for encoder, scaler, transform in itertools.product(encoders, scalers, transforms)}
     table, per_fold = compare_preprocessing_variants(variants, model_factory, X, y, folds, scoring, metric)
-    pairs = table.pop("variant")
-    table.insert(0, "encoder", [encoder for encoder, _ in pairs])
-    table.insert(1, "scaler", [scaler for _, scaler in pairs])
+    keys = table.pop("variant")
+    for position, name in enumerate(["encoder", "scaler", "transform"][:len(keys.iloc[0])]):
+        table.insert(position, name, [key[position] for key in keys])
     return table, per_fold
 
 
