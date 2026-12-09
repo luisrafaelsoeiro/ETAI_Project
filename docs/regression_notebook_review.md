@@ -1,5 +1,13 @@
 # Regression notebook review
 
+## Follow-up — 2026-12-04
+
+Run `python -m regression.checks` for the business rule, Gamma loss, feature selector, target coverage by year and the classifier's development coverage. The [recorded outputs](experiments/regression_20261204/) use the same regression development folds as the comparison below.
+
+The business rule's mean RMSE is €1,953.46, compared with €1,987.56 for the forest. The forest is better in four periods and for first purchases. In fold 4, its loss is concentrated in 33 large purchases. Gamma improves the boosting model's MAE while increasing RMSE and the underestimation of high spend. The forest selector raises both errors. The configured forest stays the delivery reference.
+
+The configured logistic regression misses 704 of 2,315 actual returners in development. A combined Windows replay matches all 986 classification rows and 603 filtered regression rows, plus two individual predictions. The saved pipelines produce finite inputs for both estimators on eligible training rows and on `test.csv`. Repeat the combined check with the group's final classifier configuration.
+
 ## Regression selection — 2026-12-03
 
 The comparison uses the same purchase-time inputs for all six regressors and the mean baseline, on five development folds (2,659 rows, minimum gap 91 days). The notebook reads the dated results. Replay from raw inputs with these commands.

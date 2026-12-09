@@ -1,0 +1,56 @@
+{
+  "settings_sha256": "937801abf6203dab540ca2d2c4191335b9b1222eaf1ae272166af74902ea26ac",
+  "data_sha256": {
+    "train_path": "e8598a3402d81ce72966a4585dde79483be779be25542daf47d7a28fa7adc5a5",
+    "clientes_path": "a2728544cd85f83859ab164199c65bc16601384f8f687e84a76d37409f255740"
+  },
+  "regression_validation_rows": 2215,
+  "business_rule_mean_fallback_rows": 0,
+  "fold_with_largest_rule_advantage": 4,
+  "development_95th_percentile_eur": 6804.798999999996,
+  "selector_features_per_fold": [
+    11,
+    10,
+    8,
+    8,
+    6
+  ],
+  "selector_feature_frequency": {
+    "numeric__prior_mean_purchase_value": 5,
+    "numeric__spend_90d": 5,
+    "numeric__spend_365d": 5,
+    "numeric__customer_tenure_days": 4,
+    "numeric__prior_std_purchase_value": 4,
+    "categorical__transport_method": 4,
+    "numeric__spend_180d": 4,
+    "numeric__net_total": 3,
+    "numeric__prior_min_purchase_value": 2,
+    "numeric__prior_std_gap_days": 2,
+    "numeric__total_tax": 1,
+    "numeric__line_item_count": 1,
+    "numeric__prior_max_purchase_value": 1,
+    "numeric__prior_total_spend": 1,
+    "numeric__purchase_month": 1
+  },
+  "target_coverage": {
+    "raw_returners": 3654,
+    "raw_missing_spend": 229,
+    "cleaned_returners": 3621,
+    "cleaned_missing_spend": 196,
+    "missing_within_90_days_of_customer_last_purchase": 196
+  },
+  "classifier_coverage": {
+    "scope": "Configured classifier, development predictions made outside each training fold",
+    "model": {
+      "type": "logistic_regression",
+      "params": {
+        "max_iter": 2000
+      }
+    },
+    "validated_rows": 4186,
+    "actual_returners": 2315,
+    "returners_without_spend_estimate": 704,
+    "fraction_missed": 0.3041036717062635,
+    "decisions_match_default_report_threshold": true
+  }
+}

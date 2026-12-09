@@ -44,8 +44,8 @@ def save_run(results_dir: str, run: str, task: str, config: dict, report_text: s
         f"CV: {cv['n_splits']} expanding-window temporal folds, gap {cv['gap_days']} days\n"
         f"Metrics: {', '.join(task_cfg['metrics'])}   selection metric: {task_cfg['selection_metric']}\n"
         f"Tuning: {tuning_line}\n"
-        f"Locked test set: latest {test_set['size']:.0%} of purchases, gap {test_set.get('gap_days', 0)} days  "
-        f"({'evaluated once' if test_set.get('evaluate', False) else 'not evaluated'})\n"
+        f"Historical holdout: latest {test_set['size']:.0%} of purchases, gap {test_set.get('gap_days', 0)} days  "
+        f"({'scored in this run' if test_set.get('evaluate', False) else 'skipped in this run'})\n"
         + "=" * 72 + "\n\n"
     )
     with open(path, "w", encoding="utf-8") as file:     # utf-8: the report contains "±"

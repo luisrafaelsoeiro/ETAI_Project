@@ -49,5 +49,5 @@ def oof_report(y_true, oof_probability: pd.Series, threshold: float = 0.5) -> st
 
 
 def holdout_report(y_true, probability, threshold: float = 0.5) -> str:
-    """The same report on the locked test set, evaluated once."""
-    return _prediction_report(y_true, probability, "Locked test set, evaluated once", threshold)
+    """Report the chosen classifier on the previously observed temporal holdout."""
+    return _prediction_report(y_true, probability, "Historical temporal holdout", threshold)

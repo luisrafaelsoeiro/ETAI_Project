@@ -8,7 +8,7 @@
 
 **Refreshed recipe comparisons — 2026-11-16:** the 32 encoder/scaler recipes and expanded KNN sensitivity test are executed. Classification minmax has the best grid mean but loses three folds; KNN k=3 improves four and ties one. Ridge target + minmax leads its grid. Regression KNN gains are tiny, while removing the spend estimate is a candidate for model-specific assessment. Defaults remain references; see [scope, results and evidence](docs/recipe_comparisons.md).
 
-**Regression results — 2026-12-03.** The delivery recipe is a 300-tree Random Forest with purchase-time predictors. Its mean development RMSE is **€1,987.56**. On the previously observed temporal holdout, RMSE is **€2,534.66**, MAE **€1,327.48** and R² **0.402**. The [regression notebook](notebooks/08_regression_modelling.ipynb) shows the comparison and explanations. The classifier in this branch remains the configured reference.
+**Regression results — 2026-12-04.** The configured 300-tree Random Forest has mean development RMSE **€1,987.56**. A business rule using historical purchase value and annual purchase count reaches **€1,953.46** on the same folds. The forest wins in four folds and on first purchases. The [regression notebook](notebooks/08_regression_modelling.ipynb) shows the trade-offs and explains the historical holdout result. The combined delivery was replayed with the configured logistic regression reference.
 
 **Why these preprocessing choices?** See the [decision register](docs/preprocessing_decisions.md) for each rule or modelling hypothesis, alternatives, numerical evidence, provisional decisions and comparisons still awaiting execution. Data definitions and empirical modelling choices have different justifications.
 
@@ -353,7 +353,7 @@ The [decision register](docs/preprocessing_decisions.md) links the definitions, 
 #### 2.8 Targets [03 §1; 05 §3]
 
 * **`repeat_purchase_90d`** is complete. It is never imputed, and the pipeline raises an error if a label is missing.
-* **`spend_next_90d`** is missing for 100% of non-repeaters (structural) and for 196 of 3,621 repeat-purchase occasions (5.4%). Availability is associated with time and customer history:
+* **`spend_next_90d`** is missing for 100% of non-repeaters (structural). Among returners, 229 of 3,654 raw rows lack the amount. Cleaning removes 33 almost-empty rows, leaving 196 of 3,621 returners (5.4%) with unknown spend. Availability is associated with time and customer history:
   * They are concentrated at the edges of the data: 16.8% of 2015, 11.6% of 2024 and 49% of 2025 purchases, against 1.3–4.9% in between.
   * They are related to 13 of 32 features: shorter, lower-value histories (median 8.5 vs 17 prior purchases).
   * All 196 lie at most 90 days before that customer's last visible training purchase (119 customers); only 128 of 3,425 occasions with observed spend lie in that zone. For 176 of the 196, a later purchase is directly visible within 90 days in train [03 §1.1].
@@ -454,7 +454,7 @@ The configured pipeline retains plausible extreme observations, domain correctio
 * 607 customers make the 6,469 training purchases, and 184 of the 206 test customers already appear in train.
 
 A random split would let the model learn from a customer's later purchases and then be scored on their earlier ones. Instead:
-* **Locked test set** (`test_set`): the latest 20% of purchases (2023-06 → 2025-02). Development rows from the 90 days before it are left out (`gap_days: 90`), because their labels are measured inside the test period. It is never used to fit, tune, compare or choose anything.
+* **Historical holdout** (`test_set`): the latest 20% of purchases (2023-06 → 2025-02). The 90 days before it stay outside development because those labels mature during the holdout. Earlier work scored this period. Use the development folds for model selection and report holdout results with that history in mind.
 
   | Task | Development rows | Locked test rows |
   |---|---|---|

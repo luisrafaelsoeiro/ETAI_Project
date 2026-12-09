@@ -11,7 +11,7 @@ Workflow, per task (every choice comes from config.yaml):
     -> no-model floor and temporal cross-validation of the configured pipeline (every metric)
     -> optional Optuna tuning with nested cross-validation (on the selection metric)
     -> out-of-fold report -> refit the selected pipeline on all development rows
-    -> scoreboard row -> (only when test_set.evaluate is true) evaluate once on the locked test set
+    -> scoreboard row -> optional historical holdout report
     -> save the fitted pipeline, reload it and check it -> predictions for test.csv -> run report
 """
 import argparse
@@ -49,7 +49,7 @@ def validation_summary(data: dict) -> str:
             f"Schema validation: {int(schema['values'].sum())} values flagged ({flagged})\n"
             f"customer_id validation: {int(reports['customer_ids']['rows'].sum())} problems\n"
             f"Training rows removed: {removed}\n"
-            f"Development rows: {len(data['X_dev'])}   locked test rows: {len(data['X_test'])}   "
+            f"Development rows: {len(data['X_dev'])}   historical holdout rows: {len(data['X_test'])}   "
             f"test.csv rows: {len(data['X_kaggle'])}")
 
 
@@ -141,7 +141,7 @@ def run_task(config: dict, task: str, run: str) -> pd.DataFrame:
     print(f"\nScoreboard ({task}, best first)\n{board}")
     report += f"\nScoreboard ({task}, best first):\n{board}\n"
 
-    # 6. Locked test set: evaluated once, only for the final chosen model ------------------
+    # 6. Historical holdout report for the chosen model ----------------------------------
     if config["test_set"].get("evaluate", False):
         holdout = package.evaluate.holdout_report(
             data["y_test"], package.evaluate.predict_for_report(final_model, data["X_test"]))
