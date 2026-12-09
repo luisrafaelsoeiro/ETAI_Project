@@ -190,6 +190,20 @@ def test_numeric_transforms_follow_original_unit_imputation_and_fit_only_trainin
     assert cap.upper_limits_[3] == 85., "prediction must not relearn quantiles"
 
 
+def test_numeric_transforms_can_be_limited_to_target_columns():
+    from src.outliers import SkewLog1p, Winsorizer
+    columns = ["net_total", "customer_tenure_days"]
+    X = np.array([[1., 10.], [3., 20.], [100., 30.], [1000., 4000.]])
+    log = SkewLog1p(columns, minimum_skew=-np.inf, targets=["net_total"]).fit(X)
+    assert log.columns_ == ["net_total"]
+    out = log.transform(X)
+    assert np.allclose(out[:, 0], np.log1p(X[:, 0])) and np.array_equal(out[:, 1], X[:, 1])
+    clip = Winsorizer(columns, .25, .75, targets=["net_total"]).fit(X)
+    out = clip.transform(X)
+    assert out[:, 0].max() == np.quantile(X[:, 0], .75), "target column is clipped"
+    assert np.array_equal(out[:, 1], X[:, 1]), "other columns pass unchanged"
+
+
 def test_anomaly_score_appends_one_column_fitted_on_training_rows_only():
     from src.outliers import AnomalyScore, build_anomaly_step
     rng = np.random.default_rng(0)

@@ -225,7 +225,7 @@ The outlier analysis separates **data errors** from **valid extremes**. Its prin
 | Robust scaler | +0.0002 accuracy, 3/5 | 0.62 euros lower RMSE, 5/5 | Consistent regression screen passes, but only 0.032% relative change; keep current scaler |
 | IQR removal (3+ columns) | −0.0012 accuracy, 3/5 | 227.56 euros higher RMSE, 0/5 | Retain rows; about 24% would be removed |
 | Isolation Forest removal | −0.0029 accuracy, 2/5 | 21.60 euros lower RMSE, 3/5; fold advantage −68.85 to +183.52 euros | Mixed results; diagnostic only |
-| LOF / KNN distance / DBSCAN / K-Means / SOM | No option wins every fold | No option wins every fold | No automatic deletion |
+| LOF / KNN distance / DBSCAN / K-Means (SOM dropped 2026-12-09) | No option wins every fold | No option wins every fold | No automatic deletion |
 
 The configured pipeline retains plausible extreme observations, domain corrections and no statistical deletion/capping/log transform. These results do not establish equivalence. The locked period was not scored for these choices.
 
