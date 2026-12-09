@@ -72,6 +72,8 @@ def run_task(config: dict, task: str, run: str) -> None:
     scoring = select_scoring(package.evaluate.SCORING, metrics)
     higher = greater_is_better(scoring[metric])
     output = config.get("output", {})
+    explain = task == "classification" and task_cfg.get("explainability", {}).get("enabled", False)
+    fold_models = []
 
     # 1. Load, validate, clean, lock the test set -----------------------------------------
     data = prepare_task_data(config, task)
@@ -94,8 +96,15 @@ def run_task(config: dict, task: str, run: str) -> None:
     floor_scores = cross_validate_pipeline(build_pipeline(prep_cfg, package.model.build_model(dummy_cfg)),
                                            X_dev, y_dev, folds, {metric: scoring[metric]})
     initial_threshold = task_cfg.get("threshold", 0.5) if task == "classification" else None
-    fold_scores, oof = cross_validate_with_oof(pipeline, X_dev, y_dev, folds, scoring,
-                                               package.evaluate.predict_for_report)
+    # Retain exact original estimators only when needed; never reconstruct for XAI.
+    retain_default = explain and (model_cfg["type"] == "dummy" or (
+        not task_cfg.get("tuning", {}).get("enabled", False) and
+        task_cfg.get("threshold_policy", {}).get("mode", "fixed") == "fixed"))
+    cv_result = cross_validate_with_oof(pipeline, X_dev, y_dev, folds, scoring,
+                                               package.evaluate.predict_for_report, keep_models=retain_default)
+    fold_scores, oof = cv_result[:2]
+    if retain_default:
+        fold_models = cv_result[2]
     floor = floor_scores[f"validation_{metric}"].mean()
     untuned = fold_scores[f"validation_{metric}"].mean()
     print(f"\nTemporal CV ({len(folds)} folds), default hyperparameters and configured threshold:  {metric} = {untuned:.4f} "
@@ -117,7 +126,7 @@ def run_task(config: dict, task: str, run: str) -> None:
         if config["test_set"].get("evaluate", False):
             raise ValueError("Freeze model parameters and threshold before evaluating the locked test.")
         from classification.selection import evaluate_candidate, final_configuration
-        final_scores, nested_oof, _ = evaluate_candidate(pipeline, X_dev, y_dev, dates, folds, task_cfg, config["cv"]["gap_days"])
+        final_scores, nested_oof, fold_models = evaluate_candidate(pipeline, X_dev, y_dev, dates, folds, task_cfg, config["cv"]["gap_days"], keep_models=explain)
         final_pipeline, study, threshold, threshold_info = final_configuration(pipeline, X_dev, y_dev, dates, task_cfg, config["cv"]["gap_days"], nested_oof)
         task_cfg["threshold"] = threshold
         print(f"Final recent OOF threshold: {threshold:.6f}; {threshold_info}")
@@ -141,9 +150,12 @@ def run_task(config: dict, task: str, run: str) -> None:
             report += f"\nShared minimum inner training rows: {min_inner}; eligible inner folds per outer fold: {counts}\n"
         print(f"Tuning ({nested_trials} trials per outer fold, {n_trials} final trials, "
               "nested temporal CV) ... this takes a while", flush=True)
-        final_scores, oof = nested_cross_validate(
+        nested_result = nested_cross_validate(
             pipeline, X_dev, y_dev, dates, folds, inner_splits, gap, scoring, tuning_metric, search_space,
-            nested_trials, seed, package.evaluate.predict_for_report, min_inner_train_rows=min_inner)
+            nested_trials, seed, package.evaluate.predict_for_report, min_inner_train_rows=min_inner, keep_models=explain)
+        final_scores, oof = nested_result[:2]
+        if explain:
+            fold_models = nested_result[2]
         final_pipeline, study = tune_pipeline(pipeline, X_dev, y_dev, inner_plan,
                                               scoring[tuning_metric], search_space, n_trials, seed)
         print(f"  nested CV {metric} = {final_scores[f'validation_{metric}'].mean():.4f} ± "
@@ -261,6 +273,16 @@ def run_task(config: dict, task: str, run: str) -> None:
     # 8. Run report -------------------------------------------------------------------------
     path = save_run(output.get("results_dir", "results"), run, task, config, report)
     print(f"\n{refit}\n{saved}\nFull report: {path}")
+
+    # 9. Optional development-only explainability. Artifacts are saved first,
+    # so a missing optional dependency never destroys the trained model or CSV.
+    if explain:
+        from classification.automated_explainability import archive_and_explain, fixed_oof_table
+        explain_oof = nested_oof if nested_oof is not None else fixed_oof_table(
+            oof, y_dev, dates, folds, fold_models)
+        archive_and_explain(run_dir, X_dev, y_dev, dates, folds, fold_models,
+                            explain_oof, task_cfg["explainability"], model_cfg["type"])
+        print(f"Explainability: {run_dir / 'explainability'}", flush=True)
 
 
 def main():

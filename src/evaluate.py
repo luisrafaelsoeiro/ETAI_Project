@@ -121,7 +121,7 @@ def walk_forward_predictions(pipeline, X, y, folds, predict) -> pd.DataFrame:
     return pd.concat(parts)
 
 
-def cross_validate_with_oof(pipeline, X, y, folds, scoring: dict, predict=None):
+def cross_validate_with_oof(pipeline, X, y, folds, scoring: dict, predict=None, *, keep_models=False):
     """
     Fits a fresh copy of `pipeline` (preprocessing included) on each fold's training rows and
     scores it on that fold's validation rows, on every metric in `scoring`.
@@ -132,11 +132,12 @@ def cross_validate_with_oof(pipeline, X, y, folds, scoring: dict, predict=None):
       - oof: out-of-fold predictions (`predict(model, X)`, e.g. a probability) for every
         validated row, from the fold model that did not train on it. Temporal folds never
         validate the first block, so those rows stay NaN. None when `predict` is None.
+    With keep_models=True, a third item contains the exact fitted fold estimators.
     """
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", ConvergenceWarning)
         result = cross_validate(pipeline, X, y, cv=folds, scoring=scoring, return_train_score=True,
-                                return_estimator=predict is not None, error_score="raise")
+                                return_estimator=predict is not None or keep_models, error_score="raise")
     rows = {}
     for metric, scorer in scoring.items():
         sign = 1 if greater_is_better(scorer) else -1
@@ -145,11 +146,11 @@ def cross_validate_with_oof(pipeline, X, y, folds, scoring: dict, predict=None):
     fold_scores = pd.DataFrame(rows).rename_axis("fold")
 
     if predict is None:
-        return fold_scores, None
+        return (fold_scores, None, list(result["estimator"])) if keep_models else (fold_scores, None)
     oof = pd.Series(np.nan, index=X.index, dtype=float)
     for model, (_, validation) in zip(result["estimator"], folds):
         oof.iloc[validation] = predict(model, X.iloc[validation])
-    return fold_scores, oof
+    return (fold_scores, oof, list(result["estimator"])) if keep_models else (fold_scores, oof)
 
 
 def cross_validate_pipeline(pipeline, X, y, folds, scoring: dict) -> pd.DataFrame:

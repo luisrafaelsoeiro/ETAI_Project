@@ -97,7 +97,7 @@ def inner_temporal_folds(dates, n_splits, gap_days, min_train_rows=1):
 
 def nested_cross_validate(pipeline, X, y, dates: pd.Series, outer_folds, inner_splits: int, gap_days: int,
                           scoring: dict, selection_metric: str, search_space: dict, n_trials: int,
-                          random_state: int, predict=None, min_inner_train_rows: int = 1):
+                          random_state: int, predict=None, min_inner_train_rows: int = 1, *, keep_models=False):
     """
     Honest estimate of the tuning procedure. For every outer fold: tune on the outer-training
     rows (inner temporal folds built from their dates, same gap), refit the best pipeline on
@@ -106,8 +106,9 @@ def nested_cross_validate(pipeline, X, y, dates: pd.Series, outer_folds, inner_s
     Returns (fold_scores, oof) like `cross_validate_with_oof`: `train_<metric>` and
     `validation_<metric>` columns (errors positive), plus `inner_best` (the tuning score inside
     that fold, same sign) and the hyperparameters chosen in each fold.
+    With keep_models=True, a third item contains the exact fitted outer estimators.
     """
-    rows = []
+    rows, models = [], []
     oof = pd.Series(np.nan, index=X.index, dtype=float)
     selection_sign = 1 if greater_is_better(scoring[selection_metric]) else -1
     for train, validation in outer_folds:
@@ -128,7 +129,10 @@ def nested_cross_validate(pipeline, X, y, dates: pd.Series, outer_folds, inner_s
         rows.append({**row, **study.best_params})
         if predict is not None:
             oof.iloc[validation] = predict(best, X.iloc[validation])
-    return pd.DataFrame(rows).rename_axis("fold"), (oof if predict is not None else None)
+        if keep_models:
+            models.append(best)
+    result = (pd.DataFrame(rows).rename_axis("fold"), oof if predict is not None else None)
+    return (*result, models) if keep_models else result
 
 
 def tuning_report(study, nested_scores: pd.DataFrame, scoring: dict, selection_metric: str, top: int = 5) -> str:

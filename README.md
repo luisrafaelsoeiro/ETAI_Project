@@ -40,6 +40,7 @@ python tests/test_classification_config.py  # config, oblique models, calibratio
 python tests/test_nested_selection.py       # nested threshold and leakage checks
 python tests/test_explainability.py         # OOF, campaign and prediction-space checks
 python tests/test_finalization.py           # frozen config and single-evaluation guard
+python tests/test_automated_explainability.py  # original fold models and automatic XAI
 ```
 
 For each task, `main.py` loads and validates the data, cleans it, sets the locked test set aside, cross-validates the configured pipeline against a dummy baseline, optionally tunes it (Optuna + nested CV), refits it, saves it, and writes the test.csv predictions.
@@ -172,7 +173,75 @@ Full details, with counts and evidence for every rule: [preprocessing reference]
 
 Run `python main.py --task classification` for one configured candidate. It saves fold-specific decisions and `frozen_config.yaml` in the run folder. The latter fixes the exact model parameters and threshold; keep both holdout flags false during experimentation. The CLI refuses locked-test evaluation while tuning or threshold optimization is enabled. `untuned` in the CLI scoreboard is the original configured-threshold baseline, not a threshold-matched estimate of the tuning gain. For this completed run use the dedicated finalisation command below, not another experimental `main.py` run. It does not repeat CV or Optuna. The locked test was examined historically and is not an untouched independent check. `predict.py` uses the saved model and matching frozen config (no retraining).
 
+### Automated classification explainability — Block E
+
+`python main.py --task classification` now optionally runs permutation SHAP and LIME
+**after** saving the model, scores and submission. No new classifier fit or tuning is
+performed for explanations. Enable or disable it within the existing classification
+block (do not duplicate or replace that block):
+
+```yaml
+explainability:
+  enabled: true
+  shap: true
+  lime: true
+  background_samples: 24
+  explain_samples_per_fold: 6
+  shap_permutations: 5
+  lime_samples_per_fold: 3
+  lime_background_samples: 512
+  lime_num_samples: 1500
+  random_state: 42
+```
+
+This works with fixed or recent-OOF thresholds and with/without tuning. Regression
+and the default shared CV API are unchanged. Only the exact original outer-fold
+estimators, not reconstructed models, are used; archived probabilities, thresholds
+and binary decisions are checked before explaining. Background rows belong to the
+same fold's training period; explained rows are outer validation rows from the
+**development set**, never the locked test or test.csv. For ensembles, the full
+weighted soft vote is explained in member-specific transformed coordinates;
+SVM uses its calibrated probability. Projected trees are explained before their
+random projection. Feature names come from the fitted preprocessing/selection
+steps when available; unknown transformed coordinates are explicitly labelled.
+Perturbations may be synthetic; the results are descriptive rather than causal.
+
+For each enabled run, `results/classification_<model>_<run>/` contains:
+
+- `explainability_models/`: original `fold_1.joblib` … `fold_5.joblib`, `oof.csv`,
+  and `development.sha256` (keep these local, as estimators can contain training history).
+- `explainability/`: `status.json`, `shap_values.csv`, `shap_importance.csv`,
+  `shap_summary.png`, `shap_beeswarm.png`, `lime_profiles.csv`,
+  `lime_explanations.csv`, `lime_profiles/*.png`, and a scope/limitations README,
+  according to the enabled methods. The contribution plot uses within-feature
+  ranks for colour; SHAP importance includes coverage for variable fold features.
+
+For the default five folds, the settings request up to 30 SHAP and 15 LIME
+observations. Set `enabled: false` for rapid model sweeps. SHAP/LIME are already
+listed in requirements.txt; missing dependencies cause an explicit error and
+`status.json` records failure, but previously saved models and predictions remain.
+To regenerate explanations without refitting, use the actual run directory:
+
+```bash
+python explain_classification.py --run-dir results/classification_<model>_<run>
+```
+
+Optional `--shap-only` or `--lime-only` recomputes only that method; status describes
+the latest requested methods, and previously generated outputs for the other method
+are retained. Replay checks development data identity, fold positions and original
+OOF predictions; do not reuse an old archive after preprocessing changes.
+
+The automated step applies to `main.py` classification runs, not `predict.py`
+or the historical notebook-specific `finalize_classification.py`. The latter
+remains restricted to its original run. Notebook 07 still performs comparative
+explainability and business diagnostics; Block E is the one-model CLI counterpart.
+The current selection is provisional until the shared preprocessing is frozen.
+Keep both test_set flags false during all experiments. Only then select the
+model and adapt the finalisation workflow to the new validated archive.
+
 ### Final classification deployment — Block D
+
+**Historical/provisional selection:** do not run the holdout evaluation while the group is still changing preprocessing. The following instructions apply to the original archived experiment only.
 
 The selected run is `results/nb07_projection_v2_20261207_114809_768751/`. Preserve its experiment/frozen configurations, comparison, selected OOF predictions, 40-trial study and five selected fold estimators. From the project root:
 

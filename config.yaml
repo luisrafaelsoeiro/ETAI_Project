@@ -611,6 +611,18 @@ classification:
   experiment_protocol: projection_v2_nested_f1
   threshold: 0.5                     # provisional; final config stores the selected value
   threshold_policy: {mode: recent_oof, months: 18}  # fixed in frozen deployment config
+  # Optional end-of-run explanations from exact outer-fold estimators, development only.
+  explainability:
+    enabled: true
+    shap: true
+    lime: true
+    background_samples: 24
+    explain_samples_per_fold: 6
+    shap_permutations: 5
+    lime_samples_per_fold: 3
+    lime_background_samples: 512
+    lime_num_samples: 1500
+    random_state: 42
   calibration_splits: 3               # SVM: temporal OOF sigmoid calibration, same gap
   model_defaults:
     dummy: {strategy: most_frequent}
