@@ -1,0 +1,314 @@
+{
+  "settings_sha256": "293a04c07ac3ef7a6d5619a86a3577ce1f52ceb26ea58b271d0c08bfdf6428d0",
+  "data_sha256": {
+    "train_path": "e8598a3402d81ce72966a4585dde79483be779be25542daf47d7a28fa7adc5a5",
+    "clientes_path": "a2728544cd85f83859ab164199c65bc16601384f8f687e84a76d37409f255740"
+  },
+  "validation_rows": 2215,
+  "spend_features": {
+    "rule_spend_90d": "purchase_count_365d * prior_mean_purchase_value / 4",
+    "spend_365d_quarter": "spend_365d / 4",
+    "trend_90_vs_365": "4 * spend_90d / spend_365d",
+    "value_trend": "(spend_365d / purchase_count_365d) / prior_mean_purchase_value"
+  },
+  "candidates": {
+    "random_forest": {
+      "features": "base",
+      "model": {
+        "type": "random_forest",
+        "params": {
+          "n_estimators": 300,
+          "min_samples_leaf": 5,
+          "n_jobs": -1,
+          "random_state": 42
+        }
+      }
+    },
+    "random_forest_new": {
+      "features": "spend",
+      "model": {
+        "type": "random_forest",
+        "params": {
+          "n_estimators": 300,
+          "min_samples_leaf": 5,
+          "n_jobs": -1,
+          "random_state": 42
+        }
+      }
+    },
+    "hgb_squared": {
+      "features": "base",
+      "model": {
+        "type": "hist_gradient_boosting",
+        "params": {
+          "max_iter": 300,
+          "learning_rate": 0.04,
+          "max_depth": 3,
+          "min_samples_leaf": 40,
+          "l2_regularization": 1.0,
+          "random_state": 42
+        }
+      }
+    },
+    "hgb_squared_new": {
+      "features": "spend",
+      "model": {
+        "type": "hist_gradient_boosting",
+        "params": {
+          "max_iter": 300,
+          "learning_rate": 0.04,
+          "max_depth": 3,
+          "min_samples_leaf": 40,
+          "l2_regularization": 1.0,
+          "random_state": 42
+        }
+      }
+    },
+    "hgb_poisson_new": {
+      "features": "spend",
+      "model": {
+        "type": "hist_gradient_boosting",
+        "params": {
+          "max_iter": 300,
+          "learning_rate": 0.04,
+          "max_depth": 3,
+          "min_samples_leaf": 40,
+          "l2_regularization": 1.0,
+          "random_state": 42,
+          "loss": "poisson"
+        }
+      }
+    },
+    "hgb_gamma_new": {
+      "features": "spend",
+      "model": {
+        "type": "hist_gradient_boosting",
+        "params": {
+          "max_iter": 300,
+          "learning_rate": 0.04,
+          "max_depth": 3,
+          "min_samples_leaf": 40,
+          "l2_regularization": 1.0,
+          "random_state": 42,
+          "loss": "gamma"
+        }
+      }
+    },
+    "xgb_tweedie_new": {
+      "features": "spend",
+      "model": {
+        "type": "xgboost",
+        "params": {
+          "n_estimators": 400,
+          "learning_rate": 0.03,
+          "max_depth": 3,
+          "min_child_weight": 10,
+          "subsample": 0.8,
+          "colsample_bytree": 0.8,
+          "n_jobs": -1,
+          "random_state": 42,
+          "objective": "reg:tweedie",
+          "tweedie_variance_power": 1.5
+        }
+      }
+    },
+    "xgb_squared_new": {
+      "features": "spend",
+      "model": {
+        "type": "xgboost",
+        "params": {
+          "n_estimators": 400,
+          "learning_rate": 0.03,
+          "max_depth": 3,
+          "min_child_weight": 10,
+          "subsample": 0.8,
+          "colsample_bytree": 0.8,
+          "n_jobs": -1,
+          "random_state": 42,
+          "objective": "reg:squarederror"
+        }
+      }
+    },
+    "hgb_log_smearing_new": {
+      "features": "spend",
+      "model": {
+        "type": "hist_gradient_boosting",
+        "params": {
+          "max_iter": 300,
+          "learning_rate": 0.04,
+          "max_depth": 3,
+          "min_samples_leaf": 40,
+          "l2_regularization": 1.0,
+          "random_state": 42
+        },
+        "target_transform": "log1p_smearing"
+      }
+    },
+    "hgb_log_plain_new": {
+      "features": "spend",
+      "model": {
+        "type": "hist_gradient_boosting",
+        "params": {
+          "max_iter": 300,
+          "learning_rate": 0.04,
+          "max_depth": 3,
+          "min_samples_leaf": 40,
+          "l2_regularization": 1.0,
+          "random_state": 42
+        },
+        "target_transform": "log1p"
+      }
+    },
+    "hgb_poisson_new_past": {
+      "features": "spend_past",
+      "model": {
+        "type": "hist_gradient_boosting",
+        "params": {
+          "max_iter": 300,
+          "learning_rate": 0.04,
+          "max_depth": 3,
+          "min_samples_leaf": 40,
+          "l2_regularization": 1.0,
+          "random_state": 42,
+          "loss": "poisson"
+        }
+      }
+    },
+    "hgb_squared_new_past": {
+      "features": "spend_past",
+      "model": {
+        "type": "hist_gradient_boosting",
+        "params": {
+          "max_iter": 300,
+          "learning_rate": 0.04,
+          "max_depth": 3,
+          "min_samples_leaf": 40,
+          "l2_regularization": 1.0,
+          "random_state": 42
+        }
+      }
+    },
+    "blend_random_forest": {
+      "features": "base",
+      "model": {
+        "type": "random_forest",
+        "params": {
+          "n_estimators": 300,
+          "min_samples_leaf": 5,
+          "n_jobs": -1,
+          "random_state": 42
+        },
+        "rule_blend": {
+          "weight": 0.5
+        }
+      }
+    },
+    "blend_hgb_squared": {
+      "features": "base",
+      "model": {
+        "type": "hist_gradient_boosting",
+        "params": {
+          "max_iter": 300,
+          "learning_rate": 0.04,
+          "max_depth": 3,
+          "min_samples_leaf": 40,
+          "l2_regularization": 1.0,
+          "random_state": 42
+        },
+        "rule_blend": {
+          "weight": 0.5
+        }
+      }
+    },
+    "blend_hgb_squared_new": {
+      "features": "spend",
+      "model": {
+        "type": "hist_gradient_boosting",
+        "params": {
+          "max_iter": 300,
+          "learning_rate": 0.04,
+          "max_depth": 3,
+          "min_samples_leaf": 40,
+          "l2_regularization": 1.0,
+          "random_state": 42
+        },
+        "rule_blend": {
+          "weight": 0.5
+        }
+      }
+    },
+    "blend_hgb_squared_new_past": {
+      "features": "spend_past",
+      "model": {
+        "type": "hist_gradient_boosting",
+        "params": {
+          "max_iter": 300,
+          "learning_rate": 0.04,
+          "max_depth": 3,
+          "min_samples_leaf": 40,
+          "l2_regularization": 1.0,
+          "random_state": 42
+        },
+        "rule_blend": {
+          "weight": 0.5
+        }
+      }
+    },
+    "blend_xgb_squared_new": {
+      "features": "spend",
+      "model": {
+        "type": "xgboost",
+        "params": {
+          "n_estimators": 400,
+          "learning_rate": 0.03,
+          "max_depth": 3,
+          "min_child_weight": 10,
+          "subsample": 0.8,
+          "colsample_bytree": 0.8,
+          "n_jobs": -1,
+          "random_state": 42,
+          "objective": "reg:squarederror"
+        },
+        "rule_blend": {
+          "weight": 0.5
+        }
+      }
+    },
+    "blend_hgb_poisson_new": {
+      "features": "spend",
+      "model": {
+        "type": "hist_gradient_boosting",
+        "params": {
+          "max_iter": 300,
+          "learning_rate": 0.04,
+          "max_depth": 3,
+          "min_samples_leaf": 40,
+          "l2_regularization": 1.0,
+          "random_state": 42,
+          "loss": "poisson"
+        },
+        "rule_blend": {
+          "weight": 0.5
+        }
+      }
+    },
+    "blend_hgb_log_smearing_new": {
+      "features": "spend",
+      "model": {
+        "type": "hist_gradient_boosting",
+        "params": {
+          "max_iter": 300,
+          "learning_rate": 0.04,
+          "max_depth": 3,
+          "min_samples_leaf": 40,
+          "l2_regularization": 1.0,
+          "random_state": 42
+        },
+        "target_transform": "log1p_smearing",
+        "rule_blend": {
+          "weight": 0.5
+        }
+      }
+    }
+  }
+}

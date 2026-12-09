@@ -1,0 +1,50 @@
+{
+  "model": {
+    "type": "hist_gradient_boosting",
+    "params": {
+      "max_iter": 300,
+      "learning_rate": 0.04,
+      "max_depth": 3,
+      "min_samples_leaf": 40,
+      "l2_regularization": 1.0,
+      "random_state": 42
+    },
+    "target_transform": "none",
+    "rule_blend": {
+      "weight": 0.5,
+      "expression": "purchase_count_365d * prior_mean_purchase_value / 4"
+    }
+  },
+  "selected_candidate": "blend_hgb_squared",
+  "development_rmse": 1890.6688148729256,
+  "business_rule_rmse": 1953.459328576811,
+  "nested_rmse": {
+    "boosting": 1905.96,
+    "selection": 1898.97,
+    "weight": 1891.48
+  },
+  "not_adopted": {
+    "new_spend_features": "blend RMSE -0.48 EUR, 2/5 folds",
+    "past_spend_labels": "blend RMSE -8.59 EUR, 3/5 folds, p=0.42",
+    "lof": "random forest -7.35 EUR, 4/5 folds, p=0.19",
+    "snapshot_fields": "not known at purchase time",
+    "feature_selection": "nested RMSE higher",
+    "nested_tuning": "nested RMSE higher",
+    "learned_blend_weight": "same RMSE as 0.5"
+  },
+  "settings_sha256": "293a04c07ac3ef7a6d5619a86a3577ce1f52ceb26ea58b271d0c08bfdf6428d0",
+  "data_sha256": {
+    "train_path": "e8598a3402d81ce72966a4585dde79483be779be25542daf47d7a28fa7adc5a5",
+    "clientes_path": "a2728544cd85f83859ab164199c65bc16601384f8f687e84a76d37409f255740"
+  },
+  "versions": {
+    "pandas": "3.1.2",
+    "numpy": "2.4.6",
+    "scikit-learn": "1.7.2",
+    "xgboost": "3.2.0",
+    "optuna": "5.1.0",
+    "shap": "0.51.0",
+    "scipy": "1.17.1"
+  },
+  "merge_test": "Same 20 development scores after merging data-preprocessing, classification-modelling and missing-values-deployment into a local scratch branch (regression recipe kept as in this branch)."
+}

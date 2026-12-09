@@ -940,6 +940,35 @@ def test_spend_prediction_rule_is_the_same_for_scoring_and_inference():
     assert np.isclose(get_scorer("neg_root_mean_squared_error")(model, X, y), -np.sqrt(5))
 
 
+def test_rule_blend_averages_the_model_with_the_business_rule_on_raw_rows():
+    from sklearn.base import clone
+    from sklearn.dummy import DummyRegressor
+    from regression.model import RuleBlend, SpendPipeline, build_model
+
+    X = pd.DataFrame({"purchase_count_365d": [4., 8., np.nan], "prior_mean_purchase_value": [100., 50., 10.]})
+    y = pd.Series([200., 400., 600.])
+    blend = RuleBlend(DummyRegressor(strategy="constant", constant=1000.), weight=0.25)
+    model = clone(SpendPipeline([("model", blend)])).fit(X, y)
+    # rule = count x mean / 4 -> 100, 100, missing -> training mean 400
+    assert np.allclose(model.rule(X), [100., 100., 400.])
+    assert np.allclose(model.predict(X), 0.75 * 1000. + 0.25 * np.array([100., 100., 400.]))
+    assert isinstance(build_model({"type": "ridge", "rule_blend": {"weight": 0.5}}), RuleBlend)
+    assert "between 0 and 1" in expect_error(clone(SpendPipeline([("model", RuleBlend(DummyRegressor(), 2.))])).fit, X, y)
+
+
+def test_log1p_smearing_corrects_the_retransformation_bias():
+    from sklearn.dummy import DummyRegressor
+    from regression.model import build_model
+
+    y = np.array([0., 10., 100., 1000.])
+    X = np.zeros((4, 1))
+    plain = build_model({"type": "dummy", "params": {"strategy": "mean"}, "target_transform": "log1p"}).fit(X, y)
+    smeared = build_model({"type": "dummy", "params": {"strategy": "mean"}, "target_transform": "log1p_smearing"}).fit(X, y)
+    # a constant model: exp(mean log) - 1 is the geometric mean; Duan's factor brings it back to the mean
+    assert np.allclose(smeared.predict(X), y.mean()) and plain.predict(X)[0] < y.mean()
+    assert isinstance(smeared.regressor_, DummyRegressor)
+
+
 def test_spend_submission_matches_ids_and_keeps_only_predicted_returners():
     from src.results import save_conditional_spend
 

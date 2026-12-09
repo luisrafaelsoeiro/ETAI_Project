@@ -429,13 +429,13 @@ dtypes:
 # ---------------------------------------------------------------------------------------------
 # 4. VALIDATION DESIGN (nb01 6-7)
 # ---------------------------------------------------------------------------------------------
-# locked test set: never used to fit, tune, compare or choose anything
+# Reserve the previously observed temporal holdout for reporting after model selection.
 test_set:
   strategy: temporal       # test.csv lies strictly after train.csv in time
   size: 0.2
   gap_days: 90             # dev rows whose 90-day label window reaches into the test period are left out
   random_state: 42         # only used by strategy "stratified"
-  evaluate: false          # true ONLY for the final chosen models: scores the locked test set once
+  evaluate: false          # true reports the chosen models on the historical holdout
   refit_on_all_rows: false # delivery only: refit on every eligible labelled row after evaluation
                            # (the saved model and the test.csv predictions then use every labelled row)
 
@@ -670,15 +670,26 @@ regression:
       # Reconstruction of masked observed values alone does not establish predictive gain.
       column_imputers:
         spend_365d: {strategy: formula, expression: "purchase_count_365d * prior_mean_purchase_value"}
-  # Fixed from the December temporal comparison (notebook 08).
+  # notebook 08 section 3 (2026-12-09): no model alone beats the business rule
+  # (purchase_count_365d x prior_mean_purchase_value / 4: RMSE 1953.46). Averaging squared-error
+  # boosting 50/50 with that rule gives RMSE 1890.67 (4/5 folds better, MAE 1211 vs 1278).
+  # Nested CV picks a rule weight of 0.65 in every fold for the same RMSE (1891), so 0.5 stays.
+  # Poisson, gamma, Tweedie and log1p (with or without Duan smearing) all had higher RMSE.
+  # target_transform: none | log1p | log1p_smearing (Duan) -- errors are always in euros.
+  # rule_blend (optional): prediction = (1 - weight) x model + weight x rule (regression/model.py).
   model:
-    type: random_forest
+    type: hist_gradient_boosting
     params:
-      n_estimators: 300
-      min_samples_leaf: 5
-      n_jobs: -1
+      max_iter: 300
+      learning_rate: 0.04
+      max_depth: 3
+      min_samples_leaf: 40
+      l2_regularization: 1.0
       random_state: 42
     target_transform: none
+    rule_blend:
+      weight: 0.5
+      expression: "purchase_count_365d * prior_mean_purchase_value / 4"
   tuning:
     enabled: false
     n_trials: 30
@@ -696,10 +707,10 @@ regression:
         model__min_samples_leaf: {type: int, low: 1, high: 50, log: true}
         model__max_features: {type: categorical, choices: [sqrt, log2, 1.0]}
       hist_gradient_boosting:
-        model__max_iter: {type: int, low: 50, high: 500, log: true}
-        model__learning_rate: {type: float, low: 0.01, high: 0.3, log: true}
-        model__max_leaf_nodes: {type: int, low: 4, high: 64, log: true}
-        model__min_samples_leaf: {type: int, low: 5, high: 200, log: true}
+        model__max_iter: {type: int, low: 100, high: 600, log: true}
+        model__learning_rate: {type: float, low: 0.01, high: 0.1, log: true}
+        model__max_depth: {type: int, low: 2, high: 5}
+        model__min_samples_leaf: {type: int, low: 20, high: 150, log: true}
       xgboost:
         model__n_estimators: {type: int, low: 50, high: 600, log: true}
         model__learning_rate: {type: float, low: 0.01, high: 0.3, log: true}
