@@ -1,0 +1,4 @@
+name: svm_thr0490_base
+model: {type: svm, params: {}}
+threshold: 0.489543
+features: base

@@ -1,0 +1,9 @@
+file,kaggle_file,version,date,model,params,threshold,features,cv_f1_nested,cv_f1_nested_std,cv_f1_at_threshold,always_returns_f1_cv,locked_test_f1,always_returns_f1_locked,share_predicted_returners,public_score,final,run
+baseline_always_returns_20261209.csv,ATI_Group_07_Version01.csv,1,20261209,dummy,"{'strategy': 'constant', 'constant': 1}",0.5,base,0.7117,0.0287,0.7117,0.7117,0.7527,0.7527,1.0,0.764,,20261209_230223_826192
+lr_C0128_thr0368_base_20261209.csv,ATI_Group_07_Version02.csv,2,20261209,logistic_regression,"{'max_iter': 2000, 'C': 0.0128, 'random_state': 42}",0.3677463359032722,base,0.7292,0.0187,0.7339,0.7117,0.7818,0.7527,0.8357,,,20261209_230318_362944
+lr_C0128_thr045_base_20261209.csv,ATI_Group_07_Version03.csv,3,20261209,logistic_regression,"{'max_iter': 2000, 'C': 0.0128, 'random_state': 42}",0.45,base,0.7292,0.0187,0.744,0.7117,0.7733,0.7527,0.7282,0.791,,20261209_230416_529005
+orf_thr0458_base_20261209.csv,ATI_Group_07_Version04.csv,4,20261209,oblique_random_forest,{},0.458431,base,0.7304,0.0201,0.7443,0.7117,0.7776,0.7527,0.7272,,,20261209_230550_040028
+rf_leaf19_thr0450_base_20261209.csv,ATI_Group_07_Version05.csv,5,20261209,random_forest,{'min_samples_leaf': 19},0.4499,base,0.7413,0.0178,0.7489,0.7117,0.7835,0.7527,0.7394,,,20261209_230729_573529
+rf_thr0438_base_20261209.csv,ATI_Group_07_Version06.csv,6,20261209,random_forest,{},0.43833,base,0.7417,0.017,0.7493,0.7117,0.7783,0.7527,0.7475,0.803,,20261209_230854_273299
+rf_thr045_base_20261209.csv,ATI_Group_07_Version07.csv,7,20261209,random_forest,{},0.45,base,0.7417,0.017,0.7484,0.7117,0.7764,0.7527,0.7363,,,20261209_231017_194424
+svm_thr0490_base_20261209.csv,ATI_Group_07_Version08.csv,8,20261209,svm,{},0.489543,base,0.7311,0.0168,0.7452,0.7117,0.7671,0.7527,0.7028,0.8,,20261209_231242_701852

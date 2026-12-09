@@ -1,0 +1,4 @@
+name: lr_C0128_thr0368_base
+model: {type: logistic_regression, params: {max_iter: 2000, C: 0.0128, random_state: 42}}
+threshold: 0.3677463359032722
+features: base

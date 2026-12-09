@@ -1,0 +1,4 @@
+name: baseline_always_returns
+model: {type: dummy, params: {strategy: constant, constant: 1}}
+threshold: 0.5
+features: base

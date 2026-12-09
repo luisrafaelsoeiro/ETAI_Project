@@ -1,0 +1,4 @@
+name: rf_thr0438_base
+model: {type: random_forest, params: {}}
+threshold: 0.43833
+features: base

@@ -1,0 +1,4 @@
+name: rf_leaf19_thr0450_base
+model: {type: random_forest, params: {min_samples_leaf: 19}}
+threshold: 0.4499
+features: base
