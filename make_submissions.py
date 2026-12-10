@@ -46,6 +46,7 @@ def candidate_config(base: dict, spec: dict, stage: str, out: Path) -> dict:
     task["model"] = deepcopy(spec["model"])
     task["tuning"]["enabled"] = False
     task["explainability"]["enabled"] = False
+    config.setdefault("explain", {})["enabled"] = False      # main's SHAP/LIME step: not needed for a submission
     config["output"] = {"results_dir": str(out / "results"), "scoreboard": str(out / "results" / "runs.csv"),
                         "predictions_dir": str(out / "predictions"), "models_dir": str(out / "models")}
     if stage == "validation":
