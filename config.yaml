@@ -588,6 +588,9 @@ classification:
   preprocessing:
     encoder: target
     scaler: minmax
+    # Decision 2026-12-10 (branch integration): keep data-preprocessing's recipe (minmax + log1p,
+    # 2026-12-08). The classification branch's nested F1 0.7401, tuned C and threshold study were
+    # measured on target + robust without log1p: rerun them on this recipe before finalising.
     numeric_transform: log1p
     exclude_features: [document_series, shipping_cost, invoice_count_current_purchase]
     # nb06 13: modest paired accuracy gains in both reference classifiers (historical protocol).

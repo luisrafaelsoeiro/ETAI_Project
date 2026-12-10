@@ -2,6 +2,8 @@
 
 Status on 2026-12-09. The classification branch integrated `data-preprocessing` by hand on 2026-12-04 (not a git merge); the preprocessing branch's 2026-12-08 recipe (`minmax` + `log1p`) and its `numeric_transform` API are not in this branch. Nothing has been merged into `main` yet. Two decisions are open with the team: the merge strategy and which recipe the final classifier uses (§2).
 
+**Update 2026-12-10 (branch integration).** `data-preprocessing` (with its 2026-12-09 audit work) is merged into this branch by git. Decision taken: classification keeps the preprocessing recipe (target + `minmax` + `log1p`), so its recorded nested F1 and threshold study must be rerun. `07_dashboard_export` is renumbered `10_dashboard_export` (§2 proposal), so 07 is only classification modelling.
+
 ## 1. Classification (this branch)
 
 - [x] **Re-run notebook 07 end to end** under the F1 protocol (2026-12-07 run): logistic regression selected (nested F1 0.7392), no balanced class weights.

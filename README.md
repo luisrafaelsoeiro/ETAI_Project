@@ -15,7 +15,7 @@ Customers unlikely to return can be targeted with retention incentives; customer
 
 | Task | Model | Development (temporal CV) | Locked test | Reference |
 |---|---|---|---|---|
-| Classification | Logistic regression (C tuned on ROC-AUC, no balanced weights, fixed threshold **0.5**) | nested F1 **0.7401 ± 0.0285**, ROC-AUC 0.7794, Brier 0.1943 | not yet: run the finalisation after the recipe decision | always-returns F1 0.7117 |
+| Classification | Logistic regression (C tuned on ROC-AUC, no balanced weights, fixed threshold **0.5**) | nested F1 **0.7401 ± 0.0285**, ROC-AUC 0.7794, Brier 0.1943 (measured on the earlier target + robust recipe without `log1p`; to be rerun on the adopted target + minmax + `log1p` recipe) | not yet: run the finalisation after the recipe decision | always-returns F1 0.7117 |
 | Regression | Random forest (target in euros) | RMSE **1937** ± 161 | — | dummy RMSE 2472 |
 
 F1 on the repurchase class is the **Kaggle metric (confirmed)**. Classification results are from `python main.py --task classification` on 9 December 2026 (run `20261209_094407_981322`): five outer temporal folds, 20 ROC-AUC tuning trials per fold, a fixed 0.5 threshold, and 40 final trials (chosen C = 0.0704). The 7 December notebook 07 run (nested F1 0.7392 with a learned threshold of 0.3677) selected the same model; a nested comparison then showed that learning the threshold does not raise F1 ([threshold policies](docs/experiments/threshold_policies/README.md)), so the threshold is a fixed 0.5. The recipe (scaler and `log1p`) is still open: the preprocessing branch changed it on 8 December and the team decides which one the final classifier uses. The regression results remain historical. The earlier accuracy-era evidence and treeple experiments are not current F1 results. The common feature recipe includes `active_windows`; the small cap99 ablation gain (+0.0014 F1) is not adopted.
@@ -125,7 +125,7 @@ Shared logic is implemented once in `src/`; each task package holds only what di
 | `05_pipeline_and_models` | preprocessing recipe, encoder × scaler comparison, first model comparison |
 | `06_feature_engineering_selection` | redundancy, relevance, permutation importance, engineered features, feature selection |
 | `07_classification_modelling` | nested F1 comparison, thresholds, calibration, segments, ablations, development OOF campaign and explainability |
-| `07_dashboard_export` | cleaned purchases and customers for the dashboard |
+| `10_dashboard_export` | cleaned purchases and customers for the dashboard |
 | `11_time_dependent_checks` | F1 walk-forward, threshold stability, annual and quarterly results; [historical temporal audit](docs/experiments/11_time_dependent_checks_historical.ipynb) preserves the earlier leakage experiments |
 
 ---
@@ -292,7 +292,7 @@ Every split, fill, feature and label is checked with one question: **at the mome
 
 ## Open items
 
-- Decide the classification recipe (scaler, `log1p`) with the preprocessing branch; then rerun `python main.py --task classification` and the threshold experiment, run `python finalize_classification.py --run-dir <that run>` once, and submit its `final_deployment/submission.csv`.
+- Classification recipe decided on 2026-12-10 (branch integration): target + minmax + `log1p`. Rerun `python main.py --task classification` and the threshold experiment, run `python finalize_classification.py --run-dir <that run>` once, and submit its `final_deployment/submission.csv`.
 - Finalise the regression model (tuning has not beaten the untuned random forest).
 - Agree on notebook numbering and merge the branches into `main` (see [`TODO.md`](TODO.md)).
 
