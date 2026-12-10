@@ -29,7 +29,6 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import (
     MinMaxScaler, OneHotEncoder, OrdinalEncoder, RobustScaler, StandardScaler, TargetEncoder,
 )
-from category_encoders import CountEncoder
 
 from src.outliers import SkewLog1p
 
@@ -155,6 +154,42 @@ def drop_features(recipe: dict, names) -> dict:
 _SCALERS = {"none": "passthrough", "standard": StandardScaler, "minmax": MinMaxScaler, "robust": RobustScaler}
 
 
+class CountEncoder(BaseEstimator, TransformerMixin):
+    """
+    Count encoding (`encoder: count`): each category becomes the number of TRAINING rows that
+    have it, column by column. A category never seen in training -- or a missing value --
+    becomes 0, which is exactly what "seen 0 times" means. Replaces
+    `category_encoders.CountEncoder(handle_unknown=0, handle_missing=0)`, whose library is not
+    on the allowed list (nb03 14). It sits in the categorical branch of the Pipeline (impute ->
+    group rare -> encode), so it is refitted on each fold's training rows and validation or
+    test rows never influence their own codes.
+    """
+
+    def fit(self, X, y=None):
+        X = pd.DataFrame(X)
+        if all(isinstance(c, str) for c in X.columns):
+            self.feature_names_in_ = X.columns.to_numpy(dtype=object)
+        self.n_features_in_ = X.shape[1]
+        self.counts_ = [X.iloc[:, j].astype("object").value_counts(dropna=True) for j in range(X.shape[1])]
+        return self
+
+    def transform(self, X):
+        X = pd.DataFrame(X)
+        if X.shape[1] != self.n_features_in_:
+            raise ValueError(f"CountEncoder was fitted on {self.n_features_in_} columns, got {X.shape[1]}.")
+        return np.column_stack([
+            X.iloc[:, j].astype("object").map(self.counts_[j]).astype(float).fillna(0.0).to_numpy()
+            for j in range(X.shape[1])
+        ]) if X.shape[1] else np.empty((len(X), 0))
+
+    def get_feature_names_out(self, input_features=None):
+        if input_features is not None:
+            return np.asarray(input_features, dtype=object)
+        if hasattr(self, "feature_names_in_"):
+            return self.feature_names_in_
+        return np.asarray([f"x{j}" for j in range(self.n_features_in_)], dtype=object)
+
+
 # Each entry takes a random_state (only the target encoder uses it). sklearn's TargetEncoder
 # cross-fits during fit -- a training row is encoded with category means from the OTHER
 # internal folds, never its own label -- and with target_type="auto" it works for both the
@@ -162,7 +197,7 @@ _SCALERS = {"none": "passthrough", "standard": StandardScaler, "minmax": MinMaxS
 _ENCODERS = {
     "onehot": lambda seed: OneHotEncoder(handle_unknown="ignore", sparse_output=False),
     "ordinal": lambda seed: OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=-1),
-    "count": lambda seed: CountEncoder(handle_unknown=0, handle_missing=0),
+    "count": lambda seed: CountEncoder(),
     "target": lambda seed: TargetEncoder(target_type="auto", cv=5, shuffle=True, random_state=seed),
 }
 

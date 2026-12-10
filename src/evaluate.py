@@ -6,7 +6,8 @@ enters any function here):
   - cross-validated scoring of a full Pipeline on several metrics, with out-of-fold
     predictions for the reports;
   - the encoder x scaler comparison and other preprocessing comparisons on the same folds;
-  - the paired comparison of two options, fold by fold.
+  - the paired comparison of two options, fold by fold, and the project's decision rule on
+    it (`corrected_ttest`: Nadeau-Bengio corrected resampled t-test).
 
 Metrics are passed in as `scoring`: {name: sklearn scoring string}, chosen per task in
 config.yaml (`<task>.metrics`) from the task's `evaluate.SCORING`. Scores are reported
@@ -17,6 +18,7 @@ import warnings
 
 import numpy as np
 import pandas as pd
+from scipy.stats import t as student_t
 from sklearn.exceptions import ConvergenceWarning
 from sklearn.model_selection import cross_validate
 
@@ -185,3 +187,35 @@ def paired_comparison(scores_a, scores_b, higher_is_better: bool = True) -> dict
             "min_advantage": float(diffs.min()), "max_advantage": float(diffs.max()),
             "folds_a_better": wins, "folds_tied": int((diffs == 0).sum()), "n_folds": len(diffs),
             "consistent_gain": bool(len(diffs) >= 2 and wins == len(diffs))}
+
+
+def corrected_ttest(scores_a, scores_b, folds, higher_is_better: bool = True, alpha: float = 0.05) -> dict:
+    """
+    The project's decision rule for two options scored on the same folds: the corrected
+    resampled t-test of Nadeau & Bengio (2003). The folds share training rows, so a plain
+    paired t-test is over-confident; the variance of the fold differences is inflated by
+    1/k + n_validation/n_train (mean ratio over the `folds`, which are the
+    (train_positions, validation_positions) pairs the scores came from).
+
+    Returns `paired_comparison`'s summary (positive = A better, for every metric) plus
+    `t_statistic`, `p_value` (two-sided) and `adopt`: True only for a real gain -- A better on
+    average AND p < `alpha`. Otherwise the simpler / current option stays. A p-value above
+    `alpha` is not proof that the options are equal. Undefined p (identical non-zero gains on
+    every fold, or fewer than two folds) gives `adopt` False.
+    """
+    summary = paired_comparison(scores_a, scores_b, higher_is_better)
+    folds = list(folds)
+    if len(folds) != summary["n_folds"]:
+        raise ValueError(f"{summary['n_folds']} paired scores but {len(folds)} folds.")
+    k = summary["n_folds"]
+    ratio = np.mean([len(validation) / len(train) for train, validation in folds])
+    variance = summary["std_difference"] ** 2 if k > 1 else np.nan
+    if k < 2:
+        t_statistic, p_value = np.nan, np.nan
+    elif variance <= 1e-24:
+        t_statistic, p_value = (0.0, 1.0) if np.isclose(summary["mean_advantage"], 0) else (np.nan, np.nan)
+    else:
+        t_statistic = summary["mean_advantage"] / np.sqrt((1 / k + ratio) * variance)
+        p_value = float(2 * student_t.sf(abs(t_statistic), k - 1))
+    adopt = bool(summary["mean_advantage"] > 0 and np.isfinite(p_value) and p_value < alpha)
+    return {**summary, "t_statistic": float(t_statistic), "p_value": float(p_value), "alpha": alpha, "adopt": adopt}

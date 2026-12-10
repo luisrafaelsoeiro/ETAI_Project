@@ -438,6 +438,8 @@ A random split would let the model learn from a customer's later purchases and t
 
 Every comparison uses these folds, and two options are compared **fold by fold**. `paired_comparison` reports mean advantage (positive = A better, also for errors), standard deviation, minimum/maximum advantage, wins and ties. Overlapping temporal training windows make fold results dependent: these summaries are not confidence intervals or significance tests. The former `abs(mean) > 2*SE` rule has been removed. `consistent_gain` means strictly better on every fold, with at least two folds: a conservative screening heuristic, not a significance claim. Magnitude, domain reasoning and complexity still need review. Notebook 07's provisional automatic recommendation retains the current model unless its challenger passes this screen.
 
+**Decision rule (2026-12-09, all comparisons on both branches).** The summaries above describe; the decision is taken with `src/evaluate.py → corrected_ttest`, the Nadeau & Bengio (2003) corrected resampled t-test on the same folds (variance × (1/k + n_validation/n_train), because the folds share training rows). An option is adopted only with a **real gain**: better on average **and** p < 0.05. Otherwise the simpler or current option stays. A p-value above 0.05 is not proof that the options are equal. The correction is approximate for expanding temporal folds. Notebook 03 applies this rule; the classification branch's model selection uses the same formula (`select_model`).
+
 See [scikit-learn's discussion of dependent CV scores](https://scikit-learn.org/1.7/auto_examples/model_selection/plot_grid_search_stats.html). We do not transplant its repeated-CV corrected test into this expanding-window temporal setup.
 
 ### 8. Preprocessing pipeline [05 §1]
@@ -536,7 +538,7 @@ Mean temporal-CV scores on the development set, with each task's final recipe (`
 * **Classification → logistic regression.** It beats the dummy by 0.167, with no train/validation gap, and is 0.0119 ahead of the random forest (better on 3/5 folds, 1 tie), which overfits. With the previous recipe the two were tied: `log1p` helps the linear model, not the forest.
 * **Regression → random forest, target in euros.** It has the lowest RMSE (R² ≈ 0.33), 532 RMSE below the dummy and 61 below ridge (4/5 folds), and it overfits, which tuning should address. A quick Optuna run on the same folds (notebook 03, section 12) gained only about 4 RMSE.
 
-The main metric is accuracy for classification and RMSE for regression (`<task>.metric`). F1, ROC-AUC, MAE and R² are also reported.
+The main metric is **F1** for classification (the Kaggle metric, confirmed; `classification.selection_metric: f1` since 2026-12-09) and RMSE for regression (`<task>.selection_metric`). Accuracy, ROC-AUC, MAE and R² are also reported. The classification choices recorded above in accuracy (the encoder × scaler × `log1p` grid, the model comparison) predate the switch and are re-checked on F1 before the final model.
 
 ### 12. Column-by-column summary
 

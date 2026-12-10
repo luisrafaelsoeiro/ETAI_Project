@@ -538,7 +538,9 @@ preprocessing:
 classification:
   target: repeat_purchase_90d
   metrics: [accuracy, f1, roc_auc]    # reported; options in classification/evaluate.py (SCORING)
-  selection_metric: accuracy          # every comparison and the tuning use this one
+  # F1 is the Kaggle metric (confirmed). The accuracy-based records in README / notebooks 03-06
+  # predate this switch: their recipe choices are re-checked on F1 before the final model.
+  selection_metric: f1                # every comparison and the tuning use this one
   # scaling-sensitive model used to compare encoder x scaler pairs (trees ignore scaling)
   comparison_model: {type: logistic_regression, params: {max_iter: 2000}}
   candidate_models:
