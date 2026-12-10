@@ -189,6 +189,73 @@ def test_numeric_transforms_follow_original_unit_imputation_and_fit_only_trainin
     extreme["spend_365d"] = 100000.
     assert cap_prep.transform(extreme)[0, 3] == 85.
     assert cap.upper_limits_[3] == 85., "prediction must not relearn quantiles"
+    def transform_step(value):   # the unfitted numeric pipeline's transform step
+        numeric_pipeline = {name: step for name, step, _ in
+                            build_preprocessor({**recipe, "numeric_transform": value}).transformers}["numeric"]
+        return numeric_pipeline.named_steps["outlier_transform"]
+    assert isinstance(transform_step("log1p"), SkewLog1p), "config.yaml names the transform"
+    assert transform_step("none") == "passthrough"
+    try:
+        build_preprocessor({**recipe, "numeric_transform": "sqrt"})
+        raise AssertionError("an unknown numeric_transform must be rejected")
+    except ValueError:
+        pass
+
+
+def test_numeric_transforms_can_be_limited_to_target_columns():
+    from src.outliers import SkewLog1p, Winsorizer
+    columns = ["net_total", "customer_tenure_days"]
+    X = np.array([[1., 10.], [3., 20.], [100., 30.], [1000., 4000.]])
+    log = SkewLog1p(columns, minimum_skew=-np.inf, targets=["net_total"]).fit(X)
+    assert log.columns_ == ["net_total"]
+    out = log.transform(X)
+    assert np.allclose(out[:, 0], np.log1p(X[:, 0])) and np.array_equal(out[:, 1], X[:, 1])
+    clip = Winsorizer(columns, .25, .75, targets=["net_total"]).fit(X)
+    out = clip.transform(X)
+    assert out[:, 0].max() == np.quantile(X[:, 0], .75), "target column is clipped"
+    assert np.array_equal(out[:, 1], X[:, 1]), "other columns pass unchanged"
+
+
+def test_anomaly_score_appends_one_column_fitted_on_training_rows_only():
+    from src.outliers import AnomalyScore, build_anomaly_step
+    rng = np.random.default_rng(0)
+    train, query = rng.normal(size=(200, 4)), rng.normal(size=(5, 4))
+    forest = AnomalyScore("isolation_forest", random_state=0)
+    out = forest.fit_transform(train)
+    assert out.shape == (200, 5) and np.allclose(out[:, :4], train), "features are kept, one column added"
+    assert np.allclose(forest.transform(query)[:, -1], -forest.detector_.score_samples(query))
+    trees = forest.detector_.estimators_
+    forest.transform(query * 100)
+    assert forest.detector_.estimators_ is trees, "scoring must not refit the detector"
+    lof = AnomalyScore("lof", n_neighbors=20)
+    assert np.allclose(lof.fit_transform(train)[:, -1], -lof.detector_.negative_outlier_factor_), \
+        "training rows get their proper LOF, not themselves as a neighbour"
+    assert lof.transform(query).shape == (5, 5), "novelty=True: new rows can be scored"
+    assert list(lof.get_feature_names_out(["a", "b", "c", "d"]))[-1] == "anomaly_score"
+    assert build_anomaly_step({"method": "none"}) is None and build_anomaly_step(None) is None
+    try:
+        build_anomaly_step({"method": "dbscan"})
+        raise AssertionError("an unknown method must raise")
+    except ValueError:
+        pass
+
+    # in the real recipe: last step of the numeric branch, named, saved and reloaded with the pipeline
+    data = task_data("classification")
+    recipe = {**data["preprocessing_config"], "anomaly": {"method": "isolation_forest", "random_state": 0}}
+    model = TASKS["classification"].model.build_model(config()["classification"]["model"])
+    pipeline = build_pipeline(recipe, model).fit(data["X_dev"].iloc[:1500], data["y_dev"].iloc[:1500])
+    prep = pipeline.named_steps["prep"]
+    names = list(prep.get_feature_names_out())
+    assert "numeric__anomaly_score" in names
+    assert list(prep.named_transformers_["numeric"].named_steps)[-1] == "anomaly"
+    plain = build_pipeline(data["preprocessing_config"], model)
+    assert "anomaly" not in plain.named_steps["prep"].transformers[0][1].named_steps, "method none adds no step"
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "anomaly.joblib"
+        joblib.dump(pipeline, path)
+        loaded = joblib.load(path)
+    rows = data["X_test"].head(20)
+    assert np.allclose(loaded.predict_proba(rows), pipeline.predict_proba(rows))
 
 
 def test_paired_comparisons_are_descriptive_and_directional():
@@ -810,6 +877,22 @@ def test_schema_validation_flags_and_repairs():
     assert "Missing required columns" in expect_error(validate_schema, table.drop(columns=["net_total"]), cfg["schema"])
 
 
+def test_label_window_is_checked_on_labelled_rows_only():
+    cfg = config()
+    step = ("schema: label window incomplete (labelled rows)", "purchase_date")
+    train = standardize_columns(load_data(cfg["data"]["train_path"]).head(3), cfg["diagnostics"]["column_renames"])
+    train["purchase_date"] = ["2025-02-22", "2025-02-23", "2025-04-01"]   # last allowed day, then two too late
+    counts = validate_schema(train, cfg["schema"], cfg["diagnostics"]["non_negative_columns"])[1].set_index(["step", "column"])["values"]
+    assert counts[step] == 2, "a labelled purchase needs its whole 90-day window before the label cutoff"
+    no_labels = train.assign(repeat_purchase_90d=np.nan, spend_next_90d=np.nan)
+    counts = validate_schema(no_labels, cfg["schema"], cfg["diagnostics"]["non_negative_columns"])[1].set_index(["step", "column"])["values"]
+    assert counts[step] == 0, "rows without a label (test.csv, new records) are never checked"
+    for name in ["train", "test"]:   # the real files pass
+        table = standardize_columns(load_data(cfg["data"][f"{name}_path"]), cfg["diagnostics"]["column_renames"])
+        report = validate_schema(table, cfg["schema"], cfg["diagnostics"]["non_negative_columns"])[1]
+        assert report.loc[report["step"] == step[0], "values"].sum() == 0, name
+
+
 def test_placeholder_tokens_become_nan_and_are_reported():
     cfg = config()
     with tempfile.TemporaryDirectory() as folder:
@@ -858,7 +941,9 @@ def test_tuning_and_nested_cv_run_on_temporal_folds():
     def record_fit(estimator, X, y=None):
         fitted = original_fit(estimator, X, y)
         seen.add((len(X), fitted.cutoff_))
-        assert fitted.history_.purchase_date.le(fitted.cutoff_).all()
+        lookahead = pd.Timedelta(days=cfg["diagnostics"]["customer_history"].get("lookahead_days", 0))
+        assert fitted.history_end_ == fitted.cutoff_ + lookahead, "frozen history ends lookahead_days after training"
+        assert fitted.history_.purchase_date.le(fitted.history_end_).all()
         assert not set(cfg["data"]["target_columns"]) & set(fitted.history_.columns)
         return fitted
     with patch.object(CustomerHistoryFiller, "fit", record_fit):
@@ -915,6 +1000,181 @@ def test_customer_table_pipeline():
     assert pd.isna(since.iloc[0]), "future registration year must become NaN"
     assert pd.isna(since.iloc[1]), "absurd registration year must become NaN"
     assert since.iloc[2] == this_year, "the current year is valid"
+
+
+# ---------------------------------------------------------------- time-dependent data (nb11)
+def test_walk_forward_blocks_train_only_before_each_block_minus_the_gap():
+    from src.evaluate import recent_window_start, walk_forward_folds
+    dates = pd.Series(pd.date_range("2020-01-01", "2021-12-31", freq="5D"))
+    start = recent_window_start(dates, 6)
+    assert start == pd.Timestamp("2021-07-01")
+    for months, expected_blocks in [(1, 6), (3, 2), (6, 1), (12, 1)]:
+        folds = walk_forward_folds(dates, start, months, gap_days=90)
+        assert len(folds) == expected_blocks
+        validated = np.concatenate([v for _, v in folds])
+        assert sorted(validated) == list(np.where(dates >= start)[0]), "every window row predicted exactly once"
+        for train, validation in folds:
+            first = dates.iloc[validation].min()
+            assert dates.iloc[train].max() < first - pd.Timedelta(days=90), "train ends before the gap"
+            assert dates.iloc[validation].max() < first + pd.DateOffset(months=months)
+    assert "at least 1" in expect_error(walk_forward_folds, dates, start, 0)
+
+
+def test_history_policies_reach_the_gap_rows_or_the_whole_past_never_the_future():
+    from unittest.mock import patch
+    from src.history import CustomerHistoryFiller
+    dates = pd.to_datetime(["2020-01-01", "2020-03-01", "2020-05-01", "2020-07-01"])
+    source = pd.DataFrame({"id": range(4), "customer_id": [1] * 4, "purchase_date": dates,
+                           "prior_purchase_count": range(4), "payment_type": ["A", "B", "C", "D"]})
+    def cfg(**rules):
+        history = {"use": True, "key": "customer_id", "date_column": "purchase_date",
+                   "order_column": "prior_purchase_count", "last_observed_columns": ["payment_type"], **rules}
+        return {"data": {"train_path": "mock.csv", "id_column": "id"}, "diagnostics": {"customer_history": history}}
+    train = source.iloc[[0]]                                      # trained up to 2020-01-01
+    query = source.iloc[[3]].assign(payment_type=np.nan)          # 2020-07-01, category missing
+    with patch("src.history.load_data", return_value=source), patch("src.history.prepare_table", return_value=(source, None)):
+        frozen = CustomerHistoryFiller(cfg(policy="frozen", lookahead_days=0)).fit(train)
+        assert frozen.transform(query).payment_type.iloc[0] == "A"
+        gap = CustomerHistoryFiller(cfg(policy="frozen", lookahead_days=70)).fit(train)
+        assert set(gap.history_.id) == {0, 1}, "the gap row (2020-03-01) is history, 2020-05-01 is not"
+        assert gap.transform(query).payment_type.iloc[0] == "B"
+        growing = CustomerHistoryFiller(cfg(policy="growing")).fit(train)
+        assert growing.history_end_ is None and growing.transform(query).payment_type.iloc[0] == "C"
+        assert growing.transform(source.iloc[[0]].assign(payment_type=np.nan)).payment_type.isna().all(),             "even the whole file never fills a row from a later purchase"
+        assert "Unknown customer_history policy" in expect_error(CustomerHistoryFiller(cfg(policy="online")).fit, train)
+
+
+def test_past_label_features_use_only_labels_already_known():
+    from src.history import PastLabelFeatures
+    day = pd.Timestamp("2024-01-01")
+    train = pd.DataFrame({"customer_id": [1, 1, 1, 2], "purchase_date": [day, day + pd.Timedelta(days=30),
+                          day + pd.Timedelta(days=200), day]})
+    labels = pd.Series([1, 0, 1, 1])
+    step = PastLabelFeatures(horizon_days=90).fit(train, labels)
+    out = step.transform(train)
+    # row 0 / 1: nothing closed yet; row 2 (day 200): labels of day 0 and day 30 closed (< day 110)
+    assert out.past_labelled_purchases.tolist() == [0, 0, 2, 0]
+    assert out.past_return_rate.iloc[2] == 0.5 and out.past_return_rate.iloc[[0, 1, 3]].isna().all()
+    query = pd.DataFrame({"customer_id": [1, 1, 3], "purchase_date": [day + pd.Timedelta(days=d) for d in (119, 121, 500)]})
+    known = step.transform(query)
+    assert known.past_labelled_purchases.tolist() == [1, 2, 0], "the day-30 label is known only after day 120"
+    assert list(step.get_feature_names_out(["customer_id", "purchase_date"]))[-2:] == ["past_labelled_purchases", "past_return_rate"]
+    # inside a pipeline the labels come from the training rows of the fold only
+    cfg = copy.deepcopy(config())
+    cfg["classification"]["past_labels"] = {"use": True, "horizon_days": 90}
+    recipe = task_preprocessing_config(cfg, "classification")
+    assert {"past_labelled_purchases", "past_return_rate"} <= set(recipe["numeric_features"])
+    data = task_data("classification")
+    pipeline = build_pipeline(recipe, TASKS["classification"].model.build_model(cfg["classification"]["model"]))
+    fitted = pipeline.fit(data["X_dev"].iloc[:2000], data["y_dev"].iloc[:2000])
+    assert fitted.named_steps["past_labels"].labels_["_count"].sum() > 0
+    assert len(fitted.named_steps["past_labels"].labels_) <= 2000
+
+
+def test_development_rows_are_in_date_order_and_both_target_encoders_exist():
+    from sklearn.preprocessing import TargetEncoder
+    cfg = config()
+    for task in TASKS:
+        dates = task_data(task)["extras_dev"][cfg["data"]["date_column"]]
+        assert dates.is_monotonic_increasing, "positions follow time (contiguous blocks for target_blocked)"
+        recipe = task_data(task)["preprocessing_config"]
+        for name, shuffled in [("target", True), ("target_blocked", False)]:
+            encoder = build_preprocessor({**recipe, "encoder": name}).transformers[1][1].named_steps["encode"]
+            assert isinstance(encoder, TargetEncoder) and encoder.shuffle is shuffled
+
+
+def test_calendar_parts_are_computed_from_the_purchase_date_only():
+    from src.cleaning import add_date_features
+    frame = pd.DataFrame({"purchase_date": pd.to_datetime(["2024-12-28", "2024-01-03", None])})
+    out = add_date_features(frame, "purchase_date", ["month_sin", "month_cos", "month_end", "holiday_season", "quarter"])
+    assert out.purchase_month_end.tolist()[:2] == [1.0, 0.0] and out.purchase_holiday_season.tolist()[:2] == [1.0, 0.0]
+    assert np.isclose(out.purchase_month_cos.iloc[1], 1.0) and np.isclose(out.purchase_month_sin.iloc[1], 0.0)
+    assert out.iloc[2][["purchase_month_end", "purchase_holiday_season"]].isna().all()
+
+
+def test_active_windows_counts_disjoint_periods_and_preserves_missingness():
+    from src.cleaning import add_derived_features
+    spec = {"active_windows": config()["diagnostics"]["derived_features"]["active_windows"]}
+    columns = [f"purchase_count_{d}d" for d in (30, 90, 180, 365)]
+    rows = pd.DataFrame([[0, 0, 0, 0], [3, 3, 3, 3], [0, 2, 2, 5],
+                         [1, 2, 3, 4], [1, np.nan, 3, 4], [2, 1, 3, 4],
+                         [-1, 0, 0, 0], [0, 0, 0, 3]], columns=columns)
+    expected = [0, 1, 2, 4, np.nan, np.nan, np.nan, 1]
+    result = add_derived_features(rows, spec)
+    np.testing.assert_allclose(result["active_windows"], expected, equal_nan=True)
+    pd.testing.assert_frame_equal(rows, result[columns])
+    for index in rows.index:
+        single = add_derived_features(rows.loc[[index]], spec)
+        np.testing.assert_allclose(single["active_windows"], result.loc[[index], "active_windows"], equal_nan=True)
+
+
+def test_active_windows_is_common_to_both_tasks():
+    for task in TASKS:
+        prepared = task_data(task)
+        recipe = prepared["preprocessing_config"]
+        assert recipe["numeric_features"].count("active_windows") == 1
+        for split in ("X_dev", "X_kaggle"):
+            values = prepared[split]["active_windows"].dropna()
+            assert values.between(0, 4).all() and (values % 1 == 0).all()
+    # History may recover gaps/categories, but not the counts defining active_windows.
+    data = task_data("classification")
+    history = classification_pipeline().named_steps["history"]
+    X = data["X_dev"]
+    train, valid = next(iter(temporal_folds(data["extras_dev"][config()["data"]["date_column"]],
+                                            config()["cv"]["n_splits"], config()["cv"]["gap_days"])))
+    history.fit(X.iloc[train])
+    transformed = history.transform(X.iloc[valid])
+    pd.testing.assert_series_equal(transformed["active_windows"], X.iloc[valid]["active_windows"])
+
+
+def test_count_encoder_counts_training_rows_only():
+    """nb03 14: the sklearn CountEncoder that replaces category_encoders."""
+    from src.preprocessing import CountEncoder, _ENCODERS
+    train = pd.DataFrame({"a": ["x", "x", "y", None], "b": ["p", "q", "q", "q"]})
+    encoder = CountEncoder().fit(train)
+    later = pd.DataFrame({"a": ["x", "y", "z", None], "b": ["q", "p", "r", "q"]})
+    assert encoder.transform(later).tolist() == [[2, 3], [1, 1], [0, 0], [0, 3]]   # unseen / missing -> 0
+    assert list(encoder.get_feature_names_out()) == ["a", "b"]
+    assert isinstance(_ENCODERS["count"](42), CountEncoder)
+    assert "fitted on 2 columns" in expect_error(encoder.transform, later[["a"]])
+    # same codes as the replaced library, on the pipeline's imputed categories, where it is still installed
+    try:
+        from category_encoders import CountEncoder as LibraryCountEncoder
+    except ImportError:
+        return
+    data = task_data("classification")
+    categorical = data["preprocessing_config"]["categorical_features"]
+    train_idx, valid_idx = temporal_folds(data["extras_dev"][config()["data"]["date_column"]],
+                                          config()["cv"]["n_splits"], config()["cv"]["gap_days"])[0]
+    cats = data["X_dev"][categorical].astype("object").fillna("Missing")
+    ours = CountEncoder().fit(cats.iloc[train_idx]).transform(cats.iloc[valid_idx])
+    theirs = LibraryCountEncoder(handle_unknown=0, handle_missing=0).fit(cats.iloc[train_idx]).transform(cats.iloc[valid_idx])
+    np.testing.assert_array_equal(ours, theirs.to_numpy(dtype=float))
+
+
+def test_corrected_ttest_is_the_nadeau_bengio_rule():
+    from scipy.stats import t as student_t
+    from src.evaluate import corrected_ttest
+    folds = [(np.arange(100 * k), np.arange(50)) for k in range(1, 6)]
+    a = np.array([.75, .74, .76, .75, .77])
+    b = a - np.array([.02, .03, .01, .02, .03])
+    result = corrected_ttest(a, b, folds)
+    d = a - b
+    ratio = np.mean([50 / (100 * k) for k in range(1, 6)])
+    t = d.mean() / np.sqrt((1 / 5 + ratio) * d.var(ddof=1))
+    assert np.isclose(result["t_statistic"], t)
+    assert np.isclose(result["p_value"], 2 * student_t.sf(abs(t), 4))
+    assert result["adopt"] and result["folds_a_better"] == 5
+    plain = 2 * student_t.sf(abs(d.mean() / (d.std(ddof=1) / np.sqrt(5))), 4)
+    assert result["p_value"] > plain                                  # the correction is more cautious
+    assert not corrected_ttest(b, a, folds)["adopt"]                  # a real loss is never adopted
+    noisy = corrected_ttest(a, a - np.array([.03, -.02, .02, -.01, .01]), folds)
+    assert noisy["mean_advantage"] > 0 and not noisy["adopt"]         # better on average, but noise
+    errors = corrected_ttest([10., 11., 12., 10., 11.], [12., 13., 13., 12., 14.], folds, higher_is_better=False)
+    assert errors["mean_advantage"] > 0 and errors["adopt"]           # lower RMSE = better
+    same = corrected_ttest(a, a, folds)
+    assert same["p_value"] == 1.0 and not same["adopt"]
+    assert "folds" in expect_error(corrected_ttest, a, b, folds[:4])
 
 
 if __name__ == "__main__":

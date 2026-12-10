@@ -386,7 +386,7 @@ def main():
                 "data_normalized_sha256": {key: hashlib.sha256(Path(config["data"][key]).read_bytes().replace(b"\r\n", b"\n")).hexdigest()
                                            for key in ("train_path", "test_path", "clientes_path")},
                 "runtime": {"python": platform.python_version(), **{name: version(name) for name in
-                             ("pandas", "numpy", "scikit-learn", "category-encoders")}},
+                             ("pandas", "numpy", "scikit-learn")}},
                 "cv": config["cv"], "regression_model_seeds": [42, 1, 2], "classification_model_seed": 42,
                 "mask_fraction": .1, "mask_seed": 42, "holdout_scored": False,
                 "models": {task: config[task]["model"] for task in TASKS}}
