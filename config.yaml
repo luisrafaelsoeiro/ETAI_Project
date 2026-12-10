@@ -1,4 +1,7 @@
 # Every rule and choice of the pipeline
+# Decision rule since 2026-12-09, for every comparison: an option is adopted only with a real gain
+# (better mean AND Nadeau-Bengio corrected p < 0.05 on the same folds), otherwise the simpler one
+# stays (docs/evaluation_corrections.md §9).
 
 # DATA
 data:
@@ -596,8 +599,20 @@ classification:
   # Working reference until the new protocol selects a winner.
   model: {type: logistic_regression, params: {max_iter: 2000, C: 0.0128, random_state: 42}}
   experiment_protocol: projection_v2_nested_f1
-  threshold: 0.5                     # provisional; final config stores the selected value
-  threshold_policy: {mode: recent_oof, months: 18}  # fixed in frozen deployment config
+  threshold: 0.5                     # the decision threshold of predict() and the Kaggle file
+  # fixed 0.5: a learned threshold does not raise F1 in the nested comparison
+  # (docs/experiments/threshold_policies: mean F1 0.7401 fixed 0.5 vs 0.7395 recent 18 months,
+  # p = 0.96, 2/5 folds better; 0.7389 all OOF rows), so the simpler rule stays. Rerun it after
+  # changing the recipe or model.
+  threshold_policy: {mode: fixed}
+  # modes: fixed (use `threshold`) | recent_oof (F1-best threshold on the last `months` of
+  # out-of-fold rows) | oof (F1-best threshold on every out-of-fold row).
+  # Policies compared by `python -m classification.threshold_experiment` (nested: each outer
+  # fold learns its threshold from inner OOF rows only); the first is the reference.
+  threshold_policy_candidates:
+    fixed_0.5: {mode: fixed, threshold: 0.5}
+    recent_oof_18m: {mode: recent_oof, months: 18}
+    all_oof: {mode: oof}
   # Optional end-of-run explanations from exact outer-fold estimators, development only.
   explainability:
     enabled: true
@@ -791,7 +806,31 @@ regression:
         model__colsample_bytree: {type: float, low: 0.5, high: 1.0}
 
 # ---------------------------------------------------------------------------------------------
-# 7. OUTPUT (generated, git-ignored)
+# 7. EXPLANATIONS of the final classifier (`src/explain.py`, notebook 14): main.py explains the
+#    pipeline refit on all development rows, after the scoreboard, into results/explain_<run>/
+# ---------------------------------------------------------------------------------------------
+explain:
+  enabled: true
+  n_rows: 1000              # development rows SHAP explains for the global plots
+  n_background: 100         # rows that define "the average purchase" for SHAP
+  n_repeats: 5              # permutation importance: shuffles per column and fold
+  lime_num_features: 5      # features LIME's local linear model may use
+  lime_seeds: [0, 1, 2]     # LIME is random: the top 3 features are compared across these seeds
+  random_state: 42
+  # purchase ids (data.id_column) to explain one by one; ids outside the development set are
+  # skipped. Empty: the development rows closest to these quantiles of the predicted
+  # probability (one likely and one unlikely repurchase)
+  ids: []
+  auto_quantiles: [0.9, 0.1]
+  # correlated columns also shuffled together (notebook 14, "correlated features"): one
+  # permutation importance for the set, next to the single-column ones
+  groups:
+    recent_purchase_counts: [purchase_count_30d, purchase_count_90d, purchase_count_180d, purchase_count_365d, active_windows]
+    recent_spend: [spend_30d, spend_90d, spend_180d, spend_365d]
+    purchase_history_size: [prior_purchase_count, prior_total_spend, customer_tenure_days]
+
+# ---------------------------------------------------------------------------------------------
+# 8. OUTPUT (generated, git-ignored)
 # ---------------------------------------------------------------------------------------------
 output:
   results_dir: results                  # one report per run: <task>_<model>_<run>.txt

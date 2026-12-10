@@ -11,7 +11,8 @@ Workflow, per task (every choice comes from config.yaml):
     -> no-model floor and temporal cross-validation of the configured pipeline (every metric)
     -> optional Optuna tuning with nested cross-validation (on the selection metric)
     -> out-of-fold report -> refit the selected pipeline on all development rows
-    -> scoreboard row -> (only when test_set.evaluate is true) evaluate once on the locked test set
+    -> scoreboard row -> (classification, when explain.enabled) explanations of the final model
+    -> (only when test_set.evaluate is true) evaluate once on the locked test set
     -> save the fitted pipeline, reload it and check it -> predictions for test.csv -> run report
 """
 import argparse
@@ -56,6 +57,7 @@ def validation_summary(data: dict) -> str:
 
 
 def run_task(config: dict, task: str, run: str) -> None:
+    experiment_config = config                     # as loaded: archived for finalize_classification.py
     task_cfg, package = config[task], get_task(task)
     if task == "classification":
         # Work on a private configuration snapshot; reports include effective defaults.
@@ -122,15 +124,25 @@ def run_task(config: dict, task: str, run: str) -> None:
     tuning_metric = tuning.get("metric", metric)
     nested_oof = None
     threshold_mode = task_cfg.get("threshold_policy", {}).get("mode", "fixed")
-    if task == "classification" and threshold_mode == "recent_oof" and model_cfg["type"] != "dummy":
+    # Classification with tuning or a learned threshold: the nested protocol of notebook 07
+    # (`evaluate_candidate`), which also writes the frozen archive finalize_classification.py reads.
+    if (task == "classification" and model_cfg["type"] != "dummy"
+            and (threshold_mode != "fixed" or tuning.get("enabled", False))):
         if config["test_set"].get("evaluate", False):
             raise ValueError("Freeze model parameters and threshold before evaluating the locked test.")
         from classification.selection import evaluate_candidate, final_configuration
-        final_scores, nested_oof, fold_models = evaluate_candidate(pipeline, X_dev, y_dev, dates, folds, task_cfg, config["cv"]["gap_days"], keep_models=explain)
+        final_scores, nested_oof, fold_models = evaluate_candidate(pipeline, X_dev, y_dev, dates, folds, task_cfg,
+                                                                   config["cv"]["gap_days"], keep_models=True)
         final_pipeline, study, threshold, threshold_info = final_configuration(pipeline, X_dev, y_dev, dates, task_cfg, config["cv"]["gap_days"], nested_oof)
         task_cfg["threshold"] = threshold
-        print(f"Final recent OOF threshold: {threshold:.6f}; {threshold_info}")
-        report += "\nNested threshold selection; fold-specific decisions:\n" + final_scores.to_string() + "\nFinal threshold: " + str(threshold_info) + " / " + str(threshold) + "\n"
+        print(f"Nested temporal CV {metric} = {final_scores[f'validation_{metric}'].mean():.4f} ± "
+              f"{final_scores[f'validation_{metric}'].std(ddof=1):.4f}   (honest estimate; threshold policy: {threshold_mode})")
+        print(f"Final threshold: {threshold:.6f} {threshold_info or '(fixed in config.yaml)'}"
+              + (f"; chosen: {study.best_params}" if study is not None else ""))
+        report += ("\nNested temporal cross-validation (tuning inside each outer fold; threshold policy "
+                   f"{threshold_mode}); fold-specific decisions:\n" + final_scores.to_string()
+                   + f"\nFinal threshold: {threshold} {threshold_info or '(fixed in config.yaml)'}\n"
+                   + (tuning_report(study, final_scores, scoring, tuning_metric) + "\n" if study is not None else ""))
     elif tuning.get("enabled", False) and model_cfg["type"] != "dummy":
         if tuning_metric not in scoring:
             raise ValueError(f"Tuning metric {tuning_metric!r} must be included in {task}.metrics.")
@@ -209,6 +221,17 @@ def run_task(config: dict, task: str, run: str) -> None:
     print(f"\nScoreboard ({task}, best first)\n{board}")
     report += f"\nScoreboard ({task}, best first):\n{board}\n"
 
+    # 5b. Explanations of the final model (notebook 14) -----------------------------------
+    explain_cfg = config.get("explain") or {}
+    if task == "classification" and explain_cfg.get("enabled", False):
+        from src.explain import choose_rows, explain_global, explain_rows
+        explain_dir = Path(output.get("results_dir", "results")) / f"explain_{run}"
+        explanations = explain_global(final_model, X_dev, y_dev, folds, explain_cfg, prep_cfg, metric, explain_dir)
+        rows = choose_rows(final_model, X_dev, data["extras_dev"][config["data"]["id_column"]], explain_cfg)
+        explanations += explain_rows(final_model, X_dev, rows, explain_cfg, prep_cfg, explain_dir)
+        print(explanations)
+        report += explanations
+
     # 6. Locked test set: evaluated once, only for the final chosen model ------------------
     if config["test_set"].get("evaluate", False):
         holdout = package.evaluate.holdout_report(
@@ -249,7 +272,16 @@ def run_task(config: dict, task: str, run: str) -> None:
     run_dir.mkdir(parents=True, exist_ok=True)
     final_scores.to_csv(run_dir / "fold_scores.csv")
     if nested_oof is not None:
-        nested_oof.to_csv(run_dir / "nested_oof.csv", index=False)
+        # The layout finalize_classification.py reads (the same as notebook 07's archive).
+        from classification.selection import comparison_table
+        kind = model_cfg["type"]
+        nested_oof.to_csv(run_dir / f"{kind}_oof.csv", index=False)
+        final_scores.to_csv(run_dir / f"{kind}_fold_scores.csv")
+        comparison_table({kind: (final_scores, nested_oof, fold_models)}, reference=kind).to_csv(run_dir / "comparison.csv")
+        for i, fold_model in enumerate(fold_models, start=1):
+            save_pipeline(fold_model, run_dir / f"selected_fold_{i}.joblib")
+        with open(run_dir / "experiment_config.yaml", "w", encoding="utf-8") as file:
+            yaml.safe_dump(experiment_config, file, sort_keys=False)
         frozen_config = deepcopy(config)
         frozen_task = frozen_config["classification"]
         frozen_task["threshold_policy"]["mode"] = "fixed"
@@ -260,7 +292,7 @@ def run_task(config: dict, task: str, run: str) -> None:
         with open(run_dir / "frozen_config.yaml", "w", encoding="utf-8") as file:
             yaml.safe_dump(frozen_config, file, sort_keys=False)
     if study is not None:
-        study.trials_dataframe().to_csv(run_dir / "optuna_trials.csv", index=False)
+        study.trials_dataframe().to_csv(run_dir / "final_optuna_trials.csv", index=False)
         with open(run_dir / "best_params.yaml", "w", encoding="utf-8") as file:
             yaml.safe_dump(study.best_params, file, sort_keys=False)
     with open(run_dir / "config.yaml", "w", encoding="utf-8") as file:
