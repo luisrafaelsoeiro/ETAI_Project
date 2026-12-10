@@ -59,8 +59,8 @@ def candidate_config(base: dict, spec: dict, stage: str, out: Path) -> dict:
 
 
 def locked_test_scores(report: str) -> tuple:
-    """F1 of the model and of 'always returns' from the locked-test confusion matrix in the report."""
-    holdout = report[report.index("Locked test set, evaluated once"):]     # the OOF report above has the same table
+    """F1 of the model and of 'always returns' from the historical-holdout confusion matrix in the report."""
+    holdout = report[report.index("Historical temporal holdout"):]     # the OOF report above has the same table
     m = re.search(r"true 0 \(no repurchase\)\s+(\d+)\s+(\d+)\s+true 1 \(repurchase\)\s+(\d+)\s+(\d+)", holdout)
     tn, fp, fn, tp = map(int, m.groups())
     return 2 * tp / (2 * tp + fp + fn), 2 * (tp + fn) / (2 * (tp + fn) + tn + fp)
