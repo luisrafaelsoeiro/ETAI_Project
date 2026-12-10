@@ -477,11 +477,11 @@ preprocessing:
   # classification accuracy is 0.0033 lower (better on 0/5 folds); more indicators help neither task
   mnar_indicator_sources: [spend_365d]
   imputation:
-    numeric_strategy: median          # median | mean | constant | knn | iterative | random_forest (nb03 4, nb08)
+    numeric_strategy: median          # median | mean | constant | knn | iterative | random_forest (nb03 4, nb09)
     # knn only: n_neighbors (default 5) and knn_weights (uniform | distance).
     # iterative / random_forest: max_iter (default 10); random_forest: n_estimators trees per column
     # (default 50) -- the missForest idea, the slowest. Seed: random_state (default 0).
-    # Week 10 (nb08 3-4, docs/experiments/imputers/): after the history fill only spend_365d (2.7%)
+    # Week 10 (nb09 3-4, docs/experiments/imputers/): after the history fill only spend_365d (2.7%)
     # and prior_max_purchase_value (0.7%) still have gaps. random_forest guesses hidden values best
     # (about half the median's error), but no imputer changes the models: at most +0.0014 accuracy
     # and -0.64 RMSE euros, every corrected p > 0.09, missForest ~10x slower. The median stays.

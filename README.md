@@ -176,7 +176,7 @@ Shared logic is implemented once in `src/`; each task package holds only what di
 | `06_feature_engineering_selection` | redundancy, relevance, permutation importance, engineered features, feature selection |
 | `07_classification_modelling` | nested F1 comparison, thresholds, calibration, segments, ablations, development OOF campaign and explainability |
 | `08_regression_modelling` | conditional spend: model comparison, business-rule blend, tuning, residuals and spend drivers ([review](docs/regression_notebook_review.md)) |
-| `08_missing_values_and_deployment` | imputers as a setting (median … missForest, categorical helpers, multiple imputation), hidden-value test, saving the model and `predict.py` |
+| `09_missing_values_and_deployment` | imputers as a setting (median … missForest, categorical helpers, multiple imputation), hidden-value test, saving the model and `predict.py` |
 | `10_dashboard_export` | cleaned purchases and customers for the dashboard |
 | `11_time_dependent_checks` | F1 walk-forward, threshold stability, annual and quarterly results; [historical temporal audit](docs/experiments/11_time_dependent_checks_historical.ipynb) preserves the earlier leakage experiments |
 
@@ -346,5 +346,5 @@ Every split, fill, feature and label is checked with one question: **at the mome
 
 - Classification recipe decided on 2026-12-10 (branch integration): target + minmax + `log1p`. Rerun `python main.py --task classification` and the threshold experiment, run `python finalize_classification.py --run-dir <that run>` once, and submit its `final_deployment/submission.csv`.
 - Regression: the configured model is histogram gradient boosting blended 50/50 with the business rule (notebook 08, `docs/experiments/regression_20261209/`). Addressing its error pattern (low spend over-predicted, top band under-predicted) remains open.
-- Agree on notebook numbering and merge the branches into `main` (see [`TODO.md`](TODO.md)).
+- Notebook numbering applied (2026-12-10). Merge the branches into `main` in this order: `data-preprocessing` → `classification-modelling` → `missing-values-deployment` → `regression-modelling` → `data-exploration`; each branch already contains the one before it, so every merge is conflict-free (see [`TODO.md`](TODO.md)).
 

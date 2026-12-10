@@ -2,7 +2,7 @@
 
 Status on 2026-12-09. The classification branch integrated `data-preprocessing` by hand on 2026-12-04 (not a git merge); the preprocessing branch's 2026-12-08 recipe (`minmax` + `log1p`) and its `numeric_transform` API are not in this branch. Nothing has been merged into `main` yet. Two decisions are open with the team: the merge strategy and which recipe the final classifier uses (§2).
 
-**Update 2026-12-10 (branch integration).** `data-preprocessing` (with its 2026-12-09 audit work) is merged into this branch by git. Decision taken: classification keeps the preprocessing recipe (target + `minmax` + `log1p`), so its recorded nested F1 and threshold study must be rerun. `07_dashboard_export` is renumbered `10_dashboard_export` (§2 proposal), so 07 is only classification modelling.
+**Update 2026-12-10 (branch integration).** `data-preprocessing` (with its 2026-12-09 audit work) is merged into this branch by git. Decision taken: classification keeps the preprocessing recipe (target + `minmax` + `log1p`), so its recorded nested F1 and threshold study must be rerun. `07_dashboard_export` is renumbered `10_dashboard_export` (§2 proposal), so 07 is only classification modelling. `classification-modelling` is merged into `missing-values-deployment`, and that into `regression-modelling` (this file's latest state). Decisions taken there: one `predict.py` (missing-values-deployment's API + regression's `--single`, `--submissions-dir` and expected spend), with the classifier replay kept in `replay_classification.py`; regression keeps the regression branch's purchase-time recipe without `log1p` (the data-preprocessing recipe stays in `config.yaml` as a commented alternative); `08_missing_values_and_deployment` is renumbered `09_…`, so 08 is only regression modelling.
 
 ## 1. Classification (this branch)
 
@@ -18,8 +18,8 @@ Status on 2026-12-09. The classification branch integrated `data-preprocessing` 
 
 ## 2. Bring the branches together
 
-- [ ] Agree on the **notebook numbering** before merging. Today two notebooks share 07 (`07_classification_modelling`, `07_dashboard_export`) and two share 08 (`08_missing_values_and_deployment`, `08_regression_modelling`). Proposal: 00 exploration, 01–06 preprocessing, 07 classification, 08 regression, 09 missing values + deployment, 10 dashboard export. Update the `[NN §x]` references in README / config / docs.
-- [ ] Merge into one integration branch, then into `main`, in this order:
+- [x] Agree on the **notebook numbering** before merging (applied 2026-12-10: `07_dashboard_export` → `10_…`, `08_missing_values_and_deployment` → `09_…`). Before, two notebooks share 07 (`07_classification_modelling`, `07_dashboard_export`) and two share 08 (`08_missing_values_and_deployment`, `08_regression_modelling`). Proposal: 00 exploration, 01–06 preprocessing, 07 classification, 08 regression, 09 missing values + deployment, 10 dashboard export. Update the `[NN §x]` references in README / config / docs.
+- [x] Merge the branches by git, in this order (2026-12-10): each branch below contains the one above it, so merging them into `main` in this order is conflict-free (a fast-forward each time). Still open: the merges into `main` themselves.
   1. `data-preprocessing` (base)
   2. `classification-modelling` (this branch)
   3. `missing-values-deployment` (built on this branch; week-10 imputers, `predict.py`, 40 tests). Needs this merge first.
