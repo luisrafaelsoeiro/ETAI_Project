@@ -29,9 +29,8 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import (
     MinMaxScaler, OneHotEncoder, OrdinalEncoder, RobustScaler, StandardScaler, TargetEncoder,
 )
-from category_encoders import CountEncoder
 
-from src.outliers import build_anomaly_step
+from src.outliers import SkewLog1p, build_anomaly_step
 
 
 def split_features_target(df: pd.DataFrame, data_config: dict, target: str):
@@ -162,6 +161,42 @@ def drop_features(recipe: dict, names) -> dict:
 _SCALERS = {"none": "passthrough", "standard": StandardScaler, "minmax": MinMaxScaler, "robust": RobustScaler}
 
 
+class CountEncoder(BaseEstimator, TransformerMixin):
+    """
+    Count encoding (`encoder: count`): each category becomes the number of TRAINING rows that
+    have it, column by column. A category never seen in training -- or a missing value --
+    becomes 0, which is exactly what "seen 0 times" means. Replaces
+    `category_encoders.CountEncoder(handle_unknown=0, handle_missing=0)`, whose library is not
+    on the allowed list (nb03 14). It sits in the categorical branch of the Pipeline (impute ->
+    group rare -> encode), so it is refitted on each fold's training rows and validation or
+    test rows never influence their own codes.
+    """
+
+    def fit(self, X, y=None):
+        X = pd.DataFrame(X)
+        if all(isinstance(c, str) for c in X.columns):
+            self.feature_names_in_ = X.columns.to_numpy(dtype=object)
+        self.n_features_in_ = X.shape[1]
+        self.counts_ = [X.iloc[:, j].astype("object").value_counts(dropna=True) for j in range(X.shape[1])]
+        return self
+
+    def transform(self, X):
+        X = pd.DataFrame(X)
+        if X.shape[1] != self.n_features_in_:
+            raise ValueError(f"CountEncoder was fitted on {self.n_features_in_} columns, got {X.shape[1]}.")
+        return np.column_stack([
+            X.iloc[:, j].astype("object").map(self.counts_[j]).astype(float).fillna(0.0).to_numpy()
+            for j in range(X.shape[1])
+        ]) if X.shape[1] else np.empty((len(X), 0))
+
+    def get_feature_names_out(self, input_features=None):
+        if input_features is not None:
+            return np.asarray(input_features, dtype=object)
+        if hasattr(self, "feature_names_in_"):
+            return self.feature_names_in_
+        return np.asarray([f"x{j}" for j in range(self.n_features_in_)], dtype=object)
+
+
 # Each entry takes a random_state (only the target encoders use it). sklearn's TargetEncoder
 # cross-fits during fit -- a training row is encoded with category means from the OTHER
 # internal folds, never its own label -- and with target_type="auto" it works for both the
@@ -175,7 +210,7 @@ _SCALERS = {"none": "passthrough", "standard": StandardScaler, "minmax": MinMaxS
 _ENCODERS = {
     "onehot": lambda seed: OneHotEncoder(handle_unknown="ignore", sparse_output=False),
     "ordinal": lambda seed: OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=-1),
-    "count": lambda seed: CountEncoder(handle_unknown=0, handle_missing=0),
+    "count": lambda seed: CountEncoder(),
     "target": lambda seed: TargetEncoder(target_type="auto", cv=5, shuffle=True, random_state=seed),
     "target_blocked": lambda seed: TargetEncoder(target_type="auto", cv=5, shuffle=False),
 }
@@ -431,6 +466,23 @@ def build_categorical_imputer(imputation: dict, categorical_features):
     ], verbose_feature_names_out=False)
 
 
+NUMERIC_TRANSFORMS = ("none", "log1p")
+
+
+def build_numeric_transform(numeric_transform, numeric_features):
+    """The numeric step between imputation and scaling (`preprocessing.numeric_transform`):
+    "none" / None -> passthrough; "log1p" -> `SkewLog1p`, which picks, on the training rows
+    only, the non-negative columns with skewness above 2 (heavy-tailed amounts, counts and gaps) and
+    logs them, so their extreme values no longer set the scale. An estimator is cloned as is."""
+    if numeric_transform is None or numeric_transform == "none":
+        return "passthrough"
+    if numeric_transform == "log1p":
+        return SkewLog1p(list(numeric_features))
+    if isinstance(numeric_transform, str):
+        raise ValueError(f"Unknown numeric_transform: {numeric_transform}. Options: {list(NUMERIC_TRANSFORMS)}")
+    return clone(numeric_transform)
+
+
 def build_preprocessor(preprocessing_config: dict) -> ColumnTransformer:
     """
     Factory: the leak-safe ColumnTransformer described by config.yaml's `preprocessing`
@@ -464,8 +516,7 @@ def build_preprocessor(preprocessing_config: dict) -> ColumnTransformer:
             column_imputers=imputation.get("column_imputers", {}), fit_rows=imputation.get("fit_rows", {}),
         )),
         # Formulas/bounds above must see euros, days and counts in their original units.
-        ("outlier_transform", clone(preprocessing_config["numeric_transform"])
-         if preprocessing_config.get("numeric_transform") is not None else "passthrough"),
+        ("outlier_transform", build_numeric_transform(preprocessing_config.get("numeric_transform"), numeric_features)),
         ("scale", scaler),
     ]
     # optional anomaly score (`preprocessing.anomaly`, notebook 04 section 11): one more column,

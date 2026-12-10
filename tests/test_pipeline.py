@@ -188,6 +188,17 @@ def test_numeric_transforms_follow_original_unit_imputation_and_fit_only_trainin
     extreme["spend_365d"] = 100000.
     assert cap_prep.transform(extreme)[0, 3] == 85.
     assert cap.upper_limits_[3] == 85., "prediction must not relearn quantiles"
+    def transform_step(value):   # the unfitted numeric pipeline's transform step
+        numeric_pipeline = {name: step for name, step, _ in
+                            build_preprocessor({**recipe, "numeric_transform": value}).transformers}["numeric"]
+        return numeric_pipeline.named_steps["outlier_transform"]
+    assert isinstance(transform_step("log1p"), SkewLog1p), "config.yaml names the transform"
+    assert transform_step("none") == "passthrough"
+    try:
+        build_preprocessor({**recipe, "numeric_transform": "sqrt"})
+        raise AssertionError("an unknown numeric_transform must be rejected")
+    except ValueError:
+        pass
 
 
 def test_numeric_transforms_can_be_limited_to_target_columns():
@@ -725,6 +736,22 @@ def test_schema_validation_flags_and_repairs():
     assert "Missing required columns" in expect_error(validate_schema, table.drop(columns=["net_total"]), cfg["schema"])
 
 
+def test_label_window_is_checked_on_labelled_rows_only():
+    cfg = config()
+    step = ("schema: label window incomplete (labelled rows)", "purchase_date")
+    train = standardize_columns(load_data(cfg["data"]["train_path"]).head(3), cfg["diagnostics"]["column_renames"])
+    train["purchase_date"] = ["2025-02-22", "2025-02-23", "2025-04-01"]   # last allowed day, then two too late
+    counts = validate_schema(train, cfg["schema"], cfg["diagnostics"]["non_negative_columns"])[1].set_index(["step", "column"])["values"]
+    assert counts[step] == 2, "a labelled purchase needs its whole 90-day window before the label cutoff"
+    no_labels = train.assign(repeat_purchase_90d=np.nan, spend_next_90d=np.nan)
+    counts = validate_schema(no_labels, cfg["schema"], cfg["diagnostics"]["non_negative_columns"])[1].set_index(["step", "column"])["values"]
+    assert counts[step] == 0, "rows without a label (test.csv, new records) are never checked"
+    for name in ["train", "test"]:   # the real files pass
+        table = standardize_columns(load_data(cfg["data"][f"{name}_path"]), cfg["diagnostics"]["column_renames"])
+        report = validate_schema(table, cfg["schema"], cfg["diagnostics"]["non_negative_columns"])[1]
+        assert report.loc[report["step"] == step[0], "values"].sum() == 0, name
+
+
 def test_placeholder_tokens_become_nan_and_are_reported():
     cfg = config()
     with tempfile.TemporaryDirectory() as folder:
@@ -957,6 +984,56 @@ def test_active_windows_is_common_to_both_tasks():
     history.fit(X.iloc[train])
     transformed = history.transform(X.iloc[valid])
     pd.testing.assert_series_equal(transformed["active_windows"], X.iloc[valid]["active_windows"])
+
+
+def test_count_encoder_counts_training_rows_only():
+    """nb03 14: the sklearn CountEncoder that replaces category_encoders."""
+    from src.preprocessing import CountEncoder, _ENCODERS
+    train = pd.DataFrame({"a": ["x", "x", "y", None], "b": ["p", "q", "q", "q"]})
+    encoder = CountEncoder().fit(train)
+    later = pd.DataFrame({"a": ["x", "y", "z", None], "b": ["q", "p", "r", "q"]})
+    assert encoder.transform(later).tolist() == [[2, 3], [1, 1], [0, 0], [0, 3]]   # unseen / missing -> 0
+    assert list(encoder.get_feature_names_out()) == ["a", "b"]
+    assert isinstance(_ENCODERS["count"](42), CountEncoder)
+    assert "fitted on 2 columns" in expect_error(encoder.transform, later[["a"]])
+    # same codes as the replaced library, on the pipeline's imputed categories, where it is still installed
+    try:
+        from category_encoders import CountEncoder as LibraryCountEncoder
+    except ImportError:
+        return
+    data = task_data("classification")
+    categorical = data["preprocessing_config"]["categorical_features"]
+    train_idx, valid_idx = temporal_folds(data["extras_dev"][config()["data"]["date_column"]],
+                                          config()["cv"]["n_splits"], config()["cv"]["gap_days"])[0]
+    cats = data["X_dev"][categorical].astype("object").fillna("Missing")
+    ours = CountEncoder().fit(cats.iloc[train_idx]).transform(cats.iloc[valid_idx])
+    theirs = LibraryCountEncoder(handle_unknown=0, handle_missing=0).fit(cats.iloc[train_idx]).transform(cats.iloc[valid_idx])
+    np.testing.assert_array_equal(ours, theirs.to_numpy(dtype=float))
+
+
+def test_corrected_ttest_is_the_nadeau_bengio_rule():
+    from scipy.stats import t as student_t
+    from src.evaluate import corrected_ttest
+    folds = [(np.arange(100 * k), np.arange(50)) for k in range(1, 6)]
+    a = np.array([.75, .74, .76, .75, .77])
+    b = a - np.array([.02, .03, .01, .02, .03])
+    result = corrected_ttest(a, b, folds)
+    d = a - b
+    ratio = np.mean([50 / (100 * k) for k in range(1, 6)])
+    t = d.mean() / np.sqrt((1 / 5 + ratio) * d.var(ddof=1))
+    assert np.isclose(result["t_statistic"], t)
+    assert np.isclose(result["p_value"], 2 * student_t.sf(abs(t), 4))
+    assert result["adopt"] and result["folds_a_better"] == 5
+    plain = 2 * student_t.sf(abs(d.mean() / (d.std(ddof=1) / np.sqrt(5))), 4)
+    assert result["p_value"] > plain                                  # the correction is more cautious
+    assert not corrected_ttest(b, a, folds)["adopt"]                  # a real loss is never adopted
+    noisy = corrected_ttest(a, a - np.array([.03, -.02, .02, -.01, .01]), folds)
+    assert noisy["mean_advantage"] > 0 and not noisy["adopt"]         # better on average, but noise
+    errors = corrected_ttest([10., 11., 12., 10., 11.], [12., 13., 13., 12., 14.], folds, higher_is_better=False)
+    assert errors["mean_advantage"] > 0 and errors["adopt"]           # lower RMSE = better
+    same = corrected_ttest(a, a, folds)
+    assert same["p_value"] == 1.0 and not same["adopt"]
+    assert "folds" in expect_error(corrected_ttest, a, b, folds[:4])
 
 
 if __name__ == "__main__":

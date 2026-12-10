@@ -185,6 +185,7 @@ def run_task(config: dict, task: str, run: str) -> None:
     validation = final_scores[f"validation_{metric}"]
     row = {"run": run, "task": task, "model": model_cfg["type"], "tuned": bool(study),
            "encoder": prep_cfg["encoder"], "scaler": prep_cfg["scaler"], "anomaly": anomaly,
+           "transform": prep_cfg.get("numeric_transform", "none"),
            "params": str(model_cfg.get("params")), "tuned_params": str(study.best_params) if study else "",
            "metric": metric, "tuning_metric": tuning_metric if study else "",
            "threshold": task_cfg.get("threshold", 0.5) if task == "classification" else None,
@@ -202,7 +203,7 @@ def run_task(config: dict, task: str, run: str) -> None:
     board = (comparable
              .assign(anomaly=lambda r: r["anomaly"].fillna("none"))     # runs saved before the column existed
              .sort_values("mean", ascending=not higher)
-             [["run", "model", "tuned", "encoder", "scaler", "anomaly", "mean", "std", "untuned", "floor"]]
+             .reindex(columns=["run", "model", "tuned", "encoder", "scaler", "transform", "anomaly", "mean", "std", "untuned", "floor"])
              .rename(columns={"mean": metric}).head(10)
              .to_string(index=False, float_format=lambda v: f"{v:.4f}"))
     print(f"\nScoreboard ({task}, best first)\n{board}")

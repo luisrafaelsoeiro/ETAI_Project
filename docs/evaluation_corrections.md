@@ -189,3 +189,21 @@ lookahead adds +0.0005 accuracy (€+0.2–0.4 RMSE); the date order adds +0.001
 ## Feature integration — 2026-12-04
 
 The production config adds `active_windows` to both task recipes. The time-dependent corrections above remain unchanged. Notebook 06 §§13–14 and their stored CSVs describe the earlier history protocol, not the merged production pipeline. Notebook 03 §15 and notebook 06 use the archived pre-adoption configuration for historical experiment evidence; stored configuration and normalized data fingerprints are retained. Re-evaluate the combined pipeline on development folds; do not use the already-inspected locked test for recipe selection.
+
+# Audit corrections — 2026-12-09
+
+Branch: `data-preprocessing` (starting commit `46ff276`). F1 on the repurchase class is the confirmed Kaggle metric.
+
+## One decision rule
+
+§3 above made every comparison descriptive. Notebook 03 (2026-12-08) then adopted the corrected resampled t-test, and the classification branch's notebook 07 used a one-SE rule with a naive SE. The project now uses one rule: an option is adopted only with a real gain, better on average **and** a Nadeau–Bengio corrected p < 0.05 on the same folds; otherwise the simpler or current option stays. `src/evaluate.py → corrected_ttest` implements it on top of `paired_comparison` (whose descriptive summaries are unchanged); the classification branch applies the same formula to model selection.
+
+## Code notebook 03 imports
+
+Notebook 03 (commit `46ff276`) imported `corrected_ttest` and a scikit-learn `CountEncoder` that had not been committed, so its setup cell failed. Both are now in `src/` as the notebook describes them: `corrected_ttest` in `src/evaluate.py`, `CountEncoder` in `src/preprocessing.py` (training counts, 0 for an unseen or missing category, refitted per fold). `category-encoders` is no longer imported or listed in `requirements.txt`. On the full classification pipeline with `encoder: count`, the new encoder gives the same F1 on every fold as `category_encoders.CountEncoder(handle_unknown=0, handle_missing=0)`.
+
+The recorded outputs of notebook 03 were produced before the 2026-12-08 recipe change (`minmax` + `log1p`, commit `9ed3f33`): rerunning its cells with the current `config.yaml` gives different classification scores (configured target encoder: mean F1 0.745 now, 0.7288 recorded). Its decisions were taken on the earlier recipe.
+
+## Classification metric
+
+`classification.selection_metric` is now `f1`. The encoder × scaler × `log1p` grid of notebook 05 and the README's model comparison were decided on accuracy; re-check them on F1 before freezing the final classifier.
