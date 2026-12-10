@@ -12,6 +12,8 @@ Cleaning rules shared by both tasks -- the diagnosis of preprocessing.ipynb turn
     from the labelled training file only, before the dev/test split.
 
 All rules come from config.yaml (`diagnostics`, `customers`, `schema`, `dtypes`).
+Row expressions use the pandas Python engine explicitly to avoid platform-dependent
+NumExpr evaluation of mixed datetime/numeric expressions.
 """
 import re
 
@@ -63,11 +65,11 @@ def apply_consistency_rules(df: pd.DataFrame, rules: list) -> pd.DataFrame:
         used = _referenced_columns(expression + " " + rule.get("when", ""), df.columns)
         checked = df[used].notna().all(axis=1)
         if "when" in rule:
-            checked &= df.eval(rule["when"]).fillna(False).astype(bool)
+            checked &= df.eval(rule["when"], engine="python").fillna(False).astype(bool)
         # Evaluate only the rows to which the rule applies: e.g. sqrt(n - 1)
         # is defined for a purchase history only when n >= 2.
         violations = pd.Series(False, index=df.index)
-        violations.loc[checked] = ~df.loc[checked].eval(expression).fillna(False).astype(bool)
+        violations.loc[checked] = ~df.loc[checked].eval(expression, engine="python").fillna(False).astype(bool)
         column = rule.get("invalidate")
         if column:
             df.loc[violations, column] = np.nan
@@ -86,8 +88,8 @@ def apply_recompute_rules(df: pd.DataFrame, rules: list) -> pd.DataFrame:
     report = []
     for rule in rules:
         col = rule["column"]
-        condition = df.eval(rule["when"]) if "when" in rule else pd.Series(True, index=df.index)
-        values = df.eval(rule["expression"])
+        condition = df.eval(rule["when"], engine="python") if "when" in rule else pd.Series(True, index=df.index)
+        values = df.eval(rule["expression"], engine="python")
         mask = df[col].isna() & condition.fillna(False).astype(bool) & values.notna()
         report.append({"step": "recomputed from identity", "column": col, "values": int(mask.sum())})
         df.loc[mask, col] = values[mask]
@@ -103,7 +105,7 @@ def apply_structural_fill(df: pd.DataFrame, rules: list) -> pd.DataFrame:
     """
     report = []
     for rule in rules:
-        condition = df.eval(rule["when"]).fillna(False).astype(bool)
+        condition = df.eval(rule["when"], engine="python").fillna(False).astype(bool)
         for col in rule["columns"]:
             mask = df[col].isna() & condition
             report.append({"step": f"structural fill ({rule['when']})", "column": col, "values": int(mask.sum())})
@@ -115,7 +117,7 @@ def add_flags(df: pd.DataFrame, flags: dict) -> pd.DataFrame:
     """Adds 0/1 columns defined by a boolean expression, e.g. is_first_purchase."""
     out = df.copy()
     for name, expression in flags.items():
-        out[name] = out.eval(expression).fillna(False).astype(int)
+        out[name] = out.eval(expression, engine="python").fillna(False).astype(int)
     return out
 
 
@@ -123,11 +125,19 @@ _DATE_PARTS = {
     "month": lambda d: d.dt.month,
     "quarter": lambda d: d.dt.quarter,
     "weekday": lambda d: d.dt.weekday,
+    # month on a circle: December (12) and January (1) are neighbours, not 11 apart
+    "month_sin": lambda d: np.sin(2 * np.pi * (d.dt.month - 1) / 12),
+    "month_cos": lambda d: np.cos(2 * np.pi * (d.dt.month - 1) / 12),
+    # the last 7 days of the month (paydays, month-end ordering); NaN date -> NaN
+    "month_end": lambda d: (d.dt.days_in_month - d.dt.day < 7).astype("float64").where(d.notna()),
+    # December: the holiday season
+    "holiday_season": lambda d: (d.dt.month == 12).astype("float64").where(d.notna()),
 }
 
 
 def add_date_features(df: pd.DataFrame, date_column: str, parts: list) -> pd.DataFrame:
-    """`purchase_month`, `purchase_weekday`, ... -- known at the moment of the purchase."""
+    """`purchase_month`, `purchase_weekday`, ... -- the date itself, so known at the moment of
+    the purchase (nb13 §7 calendar ideas)."""
     out = df.copy()
     for part in parts:
         out[f"purchase_{part}"] = _DATE_PARTS[part](out[date_column])
@@ -136,10 +146,20 @@ def add_date_features(df: pd.DataFrame, date_column: str, parts: list) -> pd.Dat
 
 def add_derived_features(df: pd.DataFrame, features: dict) -> pd.DataFrame:
     """New columns from expressions on the same row (margin, discount rate, ...).
-    Divisions by zero become NaN, never +/-inf."""
+    A spec may be an expression string or {expression, when}; the optional condition
+    defines valid rows (false/missing -> NaN). Divisions by zero become NaN, never +/-inf.
+    No statistics or target-dependent quantities are fitted here."""
     out = df.copy()
-    for name, expression in features.items():
-        out[name] = out.eval(expression).replace([np.inf, -np.inf], np.nan)
+    for name, spec in features.items():
+        if isinstance(spec, str):
+            values = out.eval(spec, engine="python")
+        else:
+            # Python engine handles boolean arithmetic and nullable pandas dtypes.
+            values = out.eval(spec["expression"], engine="python").astype(float)
+            if "when" in spec:
+                valid = out.eval(spec["when"], engine="python").fillna(False).astype(bool)
+                values = values.where(valid)
+        out[name] = values.replace([np.inf, -np.inf], np.nan)
     return out
 
 

@@ -1,0 +1,40 @@
+{
+  "scope": "Previously observed temporal holdout, actual returners with observed spend",
+  "n_rows": 685,
+  "model": {
+    "type": "random_forest",
+    "params": {
+      "n_estimators": 300,
+      "min_samples_leaf": 5,
+      "n_jobs": -1,
+      "random_state": 42
+    },
+    "target_transform": "none"
+  },
+  "method": "TreeSHAP (values in EUR)",
+  "global_rows": 128,
+  "max_additivity_error_eur": 5.275069270282984e-11,
+  "shap_version": "0.51.0",
+  "rmse": 2534.662884011438,
+  "mae": 1327.4787253064148,
+  "median_ae": 738.4361262977731,
+  "r2": 0.40181783579480057,
+  "bias": -50.3315578776396,
+  "tail_errors": {
+    "development_95th_percentile_eur": 6804.798999999996,
+    "development_oof": {
+      "rows": 2215,
+      "above_cutoff_rows": 111,
+      "above_cutoff_squared_error_share": 0.5075569751526853,
+      "pooled_rmse_eur": 1995.8189151783342,
+      "rmse_at_or_below_cutoff_eur": 1437.0210404254428
+    },
+    "historical_holdout": {
+      "rows": 685,
+      "above_cutoff_rows": 45,
+      "above_cutoff_squared_error_share": 0.7190785324111331,
+      "pooled_rmse_eur": 2534.662884011438,
+      "rmse_at_or_below_cutoff_eur": 1389.850118348685
+    }
+  }
+}

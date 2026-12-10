@@ -1,0 +1,58 @@
+table,file,step,column,values,rule
+purchases,train.csv,negative -> NaN,days_since_previous_purchase,16,
+purchases,train.csv,negative -> NaN,prior_mean_purchase_value,16,
+purchases,train.csv,negative -> NaN,prior_mean_gap_days,16,
+purchases,train.csv,negative -> NaN,spend_365d,15,
+purchases,train.csv,placeholder -> NaN,prior_mean_purchase_value,16,
+purchases,train.csv,placeholder -> NaN,spend_365d,15,
+purchases,train.csv,inconsistent -> NaN (spend_365d),spend_365d,39,spend_365d <= prior_total_spend + 0.01
+purchases,train.csv,inconsistent -> NaN (prior_mean_purchase_value),prior_mean_purchase_value,46,abs(prior_mean_purchase_value - prior_total_spend / prior_purchase_count) <= 0.6 + 0.001 * prior_mean_purchase_value
+purchases,train.csv,inconsistent -> NaN (prior_max_purchase_value),prior_max_purchase_value,45,prior_max_purchase_value <= prior_total_spend + 0.01
+purchases,train.csv,inconsistent -> NaN (prior_max_purchase_value),prior_max_purchase_value,3,prior_max_purchase_value <= prior_total_spend / prior_purchase_count + prior_std_purchase_value * sqrt(prior_purchase_count - 1) + 0.05
+purchases,train.csv,inconsistent -> NaN (spend_365d),spend_365d,1,spend_365d <= purchase_count_365d * prior_max_purchase_value + 0.05
+purchases,train.csv,recomputed from identity,prior_mean_purchase_value,272,
+purchases,train.csv,recomputed from identity,days_since_previous_purchase,22,
+purchases,train.csv,recomputed from identity,days_since_previous_purchase,179,
+purchases,train.csv,recomputed from identity,prior_mean_gap_days,203,
+purchases,train.csv,recomputed from identity,spend_365d,82,
+purchases,train.csv,recomputed from identity,prior_max_purchase_value,3,
+purchases,train.csv,recomputed from identity,prior_max_purchase_value,1,
+purchases,test.csv,negative -> NaN,days_since_previous_purchase,2,
+purchases,test.csv,negative -> NaN,prior_mean_purchase_value,2,
+purchases,test.csv,negative -> NaN,prior_mean_gap_days,2,
+purchases,test.csv,negative -> NaN,spend_365d,2,
+purchases,test.csv,placeholder -> NaN,prior_mean_purchase_value,2,
+purchases,test.csv,placeholder -> NaN,spend_365d,2,
+purchases,test.csv,inconsistent -> NaN (spend_365d),spend_365d,7,spend_365d <= prior_total_spend + 0.01
+purchases,test.csv,inconsistent -> NaN (prior_mean_purchase_value),prior_mean_purchase_value,7,abs(prior_mean_purchase_value - prior_total_spend / prior_purchase_count) <= 0.6 + 0.001 * prior_mean_purchase_value
+purchases,test.csv,inconsistent -> NaN (prior_max_purchase_value),prior_max_purchase_value,6,prior_max_purchase_value <= prior_total_spend + 0.01
+purchases,test.csv,inconsistent -> NaN (prior_max_purchase_value),prior_max_purchase_value,1,prior_max_purchase_value <= prior_total_spend / prior_purchase_count + prior_std_purchase_value * sqrt(prior_purchase_count - 1) + 0.05
+purchases,test.csv,recomputed from identity,prior_mean_purchase_value,41,
+purchases,test.csv,recomputed from identity,days_since_previous_purchase,1,
+purchases,test.csv,recomputed from identity,days_since_previous_purchase,31,
+purchases,test.csv,recomputed from identity,prior_mean_gap_days,32,
+purchases,test.csv,recomputed from identity,spend_365d,3,
+purchases,train.csv,almost-empty rows,(rows),65,
+purchases,train.csv,exact duplicates (ignoring id),(rows),0,
+purchases,train.csv,repeated ids,(rows),0,
+purchases,test.csv,almost-empty rows,(rows),0,
+purchases,test.csv,exact duplicates (ignoring id),(rows),0,
+purchases,test.csv,repeated ids,(rows),0,
+customers,clientes.csv,customers: customers sharing a value,company_name,4,report only
+customers,clientes.csv,customers: customers sharing a value,address,33,report only
+customers,clientes.csv,customers: 100% missing -> dropped,customer_type,1143,
+customers,clientes.csv,customers: label -> code,country_or_region,1143,([A-Z]{2}\d+):
+customers,clientes.csv,customers: label -> code,commercial_region,1029,([A-Z]{2}\d+):
+customers,clientes.csv,customers: label -> code,island,565,([A-Z]{2}\d+):
+customers,clientes.csv,customers: label -> code,municipality,984,([A-Z]{2}\d+):
+customers,clientes.csv,customers: label -> code,city,597,([A-Z]{2}\d+):
+customers,clientes.csv,customers: label -> code,postal_area,1072,([A-Z]{2}\d+):
+customers,clientes.csv,customers: label -> code,postal_code,973,([A-Z]{2}\d+):
+customers,clientes.csv,customers: label -> code,street,545,([A-Z]{2}\d+):
+customers,clientes.csv,customers: label -> code,address,1137,([A-Z]{2}\d+):
+customers,clientes.csv,customers: hierarchy conflicts (child codes with >1 parent),postal_area -> municipality,6,
+customers,clientes.csv,customers: recovered from hierarchy,commercial_region,69,from postal_area
+customers,clientes.csv,customers: recovered from hierarchy,commercial_region,2,from postal_code
+customers,clientes.csv,customers: recovered from hierarchy,municipality,5,from postal_code
+customers,clientes.csv,customers: structural fill -> 'none',island,535,commercial_region has no island
+customers,clientes.csv,customers: flag,customer_since_before_records,664,customer_since_year <= 2015

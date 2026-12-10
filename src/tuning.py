@@ -32,13 +32,16 @@ def resolve_search_space(pipeline, search_space: dict) -> dict:
     valid = pipeline.get_params(deep=True)
     resolved = {}
     for name, spec in search_space.items():
-        wrapped = name.replace("model__", "model__regressor__", 1)
-        if name in valid:
-            resolved[name] = spec
-        elif wrapped in valid:
-            resolved[wrapped] = spec
-        else:
+        # Classifier wrappers expose the underlying full pipeline as estimator.
+        variants = [name, name.replace("model__", "model__regressor__", 1)]
+        # multiple imputation (`imputation.n_imputations` > 1) holds the Pipeline as `pipeline`
+        variants += [f"pipeline__{v}" for v in tuple(variants)]
+        variants += [prefix + v for prefix in ("estimator__", "estimator__estimator__")
+                     for v in tuple(variants)]
+        match = next((v for v in variants if v in valid), None)
+        if match is None:
             raise ValueError(f"Search-space parameter '{name}' is not a parameter of the pipeline.")
+        resolved[match] = spec
     return resolved
 
 
@@ -66,13 +69,15 @@ def tune_pipeline(pipeline, X, y, folds, scoring: str, search_space: dict, n_tri
     Returns (best_pipeline, study): an unfitted copy of `pipeline` with the best trial's
     hyperparameters, and the study with every trial (mean score and fold std).
     """
+    if not folds:
+        raise ValueError("No valid inner temporal folds for tuning.")
     search_space = resolve_search_space(pipeline, search_space)
 
     def objective(trial):
         candidate = clone(pipeline).set_params(**suggest_params(trial, search_space))
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", ConvergenceWarning)
-            scores = cross_val_score(candidate, X, y, cv=folds, scoring=scoring)
+            scores = cross_val_score(candidate, X, y, cv=folds, scoring=scoring, error_score="raise")
         trial.set_user_attr("std", float(scores.std(ddof=1)))
         return scores.mean()
 
@@ -82,9 +87,19 @@ def tune_pipeline(pipeline, X, y, folds, scoring: str, search_space: dict, n_tri
     return clone(pipeline).set_params(**study.best_params), study
 
 
+def inner_temporal_folds(dates, n_splits, gap_days, min_train_rows=1):
+    """One shared inner-fold eligibility rule for all candidates; never reduce the gap."""
+    folds = [(tr, va) for tr, va in temporal_folds(dates, n_splits, gap_days)
+             if len(tr) >= min_train_rows]
+    if len(folds) < 2:
+        raise ValueError(f"Only {len(folds)} eligible inner folds (min_train_rows={min_train_rows}); "
+                         "use a suitable temporal protocol without reducing the gap.")
+    return folds
+
+
 def nested_cross_validate(pipeline, X, y, dates: pd.Series, outer_folds, inner_splits: int, gap_days: int,
                           scoring: dict, selection_metric: str, search_space: dict, n_trials: int,
-                          random_state: int, predict=None):
+                          random_state: int, predict=None, min_inner_train_rows: int = 1, *, keep_models=False):
     """
     Honest estimate of the tuning procedure. For every outer fold: tune on the outer-training
     rows (inner temporal folds built from their dates, same gap), refit the best pipeline on
@@ -93,13 +108,15 @@ def nested_cross_validate(pipeline, X, y, dates: pd.Series, outer_folds, inner_s
     Returns (fold_scores, oof) like `cross_validate_with_oof`: `train_<metric>` and
     `validation_<metric>` columns (errors positive), plus `inner_best` (the tuning score inside
     that fold, same sign) and the hyperparameters chosen in each fold.
+    With keep_models=True, a third item contains the exact fitted outer estimators.
     """
-    rows = []
+    rows, models = [], []
     oof = pd.Series(np.nan, index=X.index, dtype=float)
     selection_sign = 1 if greater_is_better(scoring[selection_metric]) else -1
     for train, validation in outer_folds:
         X_train, y_train = X.iloc[train], y.iloc[train]
-        inner = temporal_folds(dates.iloc[train], inner_splits, gap_days)
+        inner = (inner_temporal_folds(dates.iloc[train], inner_splits, gap_days, min_inner_train_rows)
+                 if min_inner_train_rows > 1 else temporal_folds(dates.iloc[train], inner_splits, gap_days))
         best, study = tune_pipeline(pipeline, X_train, y_train, inner, scoring[selection_metric],
                                     search_space, n_trials, random_state)
         with warnings.catch_warnings():
@@ -114,7 +131,10 @@ def nested_cross_validate(pipeline, X, y, dates: pd.Series, outer_folds, inner_s
         rows.append({**row, **study.best_params})
         if predict is not None:
             oof.iloc[validation] = predict(best, X.iloc[validation])
-    return pd.DataFrame(rows).rename_axis("fold"), (oof if predict is not None else None)
+        if keep_models:
+            models.append(best)
+    result = (pd.DataFrame(rows).rename_axis("fold"), oof if predict is not None else None)
+    return (*result, models) if keep_models else result
 
 
 def tuning_report(study, nested_scores: pd.DataFrame, scoring: dict, selection_metric: str, top: int = 5) -> str:

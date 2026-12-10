@@ -10,7 +10,8 @@ import pandas as pd
 
 MODEL_ABBREVIATIONS = {
     "dummy": "dm", "logistic_regression": "lg", "ridge": "rg", "decision_tree": "dt",
-    "random_forest": "rf", "gradient_boosting": "gb", "hist_gradient_boosting": "hgb", "xgboost": "xgb",
+    "random_forest": "rf", "extra_trees": "et", "svm": "svm", "knn": "knn",
+    "oblique_tree": "ot", "oblique_random_forest": "orf", "gradient_boosting": "gb", "hist_gradient_boosting": "hgb", "xgboost": "xgb",
 }
 
 
@@ -23,7 +24,7 @@ def save_scores(path: str, row: dict) -> pd.DataFrame:
     return runs
 
 
-def save_run(results_dir: str, run: str, task: str, config: dict, report_text: str) -> str:
+def save_run(results_dir: str, run: str, task: str, config: dict, report_text: str, imputer: str = None) -> str:
     """
     Writes the run's settings and full report to `results_dir/<task>_<model>_<run>.txt`.
     `run` is the run id (a timestamp), the same as the run's row in the scoreboard, so the
@@ -34,18 +35,23 @@ def save_run(results_dir: str, run: str, task: str, config: dict, report_text: s
     model_type = task_cfg["model"]["type"]
     path = os.path.join(results_dir, f"{task}_{MODEL_ABBREVIATIONS.get(model_type, model_type)}_{run}.txt")
     tuning = task_cfg.get("tuning") or {}
-    tuning_line = (f"Optuna, {tuning['n_trials']} trials, {tuning.get('inner_splits', cv['n_splits'])} inner "
+    tuning_line = (f"Optuna, {tuning['n_trials']} final trials, "
+                   f"{tuning.get('nested_n_trials', tuning['n_trials'])} trials per outer fold, "
+                   f"{tuning.get('inner_splits', cv['n_splits'])} inner "
                    f"temporal folds, nested CV, random_state={tuning.get('random_state')}"
-                   if tuning.get("enabled") else "off")
+                   if tuning.get("enabled") and model_type != "dummy" else "off")
     header = (
         f"Run: {run}\nTask: {task}  (target: {task_cfg['target']})\n"
         f"Model: {model_type}  params={task_cfg['model'].get('params')}"
         f"{'  target_transform=' + task_cfg['model']['target_transform'] if 'target_transform' in task_cfg['model'] else ''}\n"
-        f"CV: {cv['n_splits']} expanding-window temporal folds, gap {cv['gap_days']} days\n"
+        + (f"Numeric imputer: {imputer}\n" if imputer else "")
+        + f"CV: {cv['n_splits']} expanding-window temporal folds, gap {cv['gap_days']} days\n"
         f"Metrics: {', '.join(task_cfg['metrics'])}   selection metric: {task_cfg['selection_metric']}\n"
-        f"Tuning: {tuning_line}\n"
-        f"Locked test set: latest {test_set['size']:.0%} of purchases, gap {test_set.get('gap_days', 0)} days  "
-        f"({'evaluated once' if test_set.get('evaluate', False) else 'not evaluated'})\n"
+        f"Tuning: {tuning_line}; metric={tuning.get('metric', task_cfg['selection_metric'])}\n"
+        + (f"Deployment threshold: {task_cfg.get('threshold', 0.5)}; evaluation policy={task_cfg.get('threshold_policy', {}).get('mode', 'fixed')}\n" if task == "classification" else "")
+        +
+        f"Historical holdout: latest {test_set['size']:.0%} of purchases, gap {test_set.get('gap_days', 0)} days  "
+        f"({'scored in this run' if test_set.get('evaluate', False) else 'skipped in this run'})\n"
         + "=" * 72 + "\n\n"
     )
     with open(path, "w", encoding="utf-8") as file:     # utf-8: the report contains "±"
@@ -59,9 +65,22 @@ def save_predictions(path: str, ids, predictions, id_column: str, target: str,
     Writes one prediction per test.csv id. When the task's target is the Kaggle target, the
     file must match `sample_submission_path` exactly: same columns, same ids, same order.
     """
-    submission = pd.DataFrame({id_column: np.asarray(ids, dtype="int64"), target: np.asarray(predictions)})
+    ids, predictions = np.asarray(ids), np.asarray(predictions)
+    if ids.ndim != 1 or predictions.ndim != 1 or len(ids) != len(predictions):
+        raise ValueError("Expected one scalar prediction per test.csv ID.")
+    if pd.isna(ids).any() or pd.Index(ids).has_duplicates:
+        raise ValueError("Submission IDs must be unique and nonmissing.")
+    if not np.isfinite(predictions.astype(float)).all():
+        raise ValueError("Predictions must be finite.")
+    if target == "repeat_purchase_90d":
+        if not np.isin(predictions, [0, 1]).all():
+            raise ValueError("Kaggle classification submission requires binary labels 0 or 1, not probabilities.")
+        predictions = predictions.astype(int)
+    submission = pd.DataFrame({id_column: np.asarray(ids, dtype="int64"), target: predictions})
     if sample_submission_path:
         sample = pd.read_csv(sample_submission_path)
+        if target == "repeat_purchase_90d" and list(sample.columns) != [id_column, target]:
+            raise ValueError("Invalid classification sample_submission columns.")
         if target in sample.columns:
             same_ids = np.array_equal(sample[id_column].to_numpy(), submission[id_column].to_numpy())
             if list(sample.columns) != list(submission.columns) or not same_ids:
@@ -70,3 +89,23 @@ def save_predictions(path: str, ids, predictions, id_column: str, target: str,
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     submission.to_csv(path, index=False)
     return submission
+
+
+def save_conditional_spend(path, classification, regression, id_column, return_column, spend_column):
+    """Write spend only for predicted returners, aligned by unique purchase ID."""
+    if set(classification[id_column]) != set(regression[id_column]):
+        raise ValueError("Classification and regression must cover the same purchase IDs.")
+    combined = classification[[id_column, return_column]].merge(
+        regression[[id_column, spend_column]], on=id_column, how="left", validate="one_to_one", sort=False,
+    )
+    if combined[id_column].isna().any():
+        raise ValueError("Purchase IDs cannot be missing.")
+    if not combined[return_column].isin([0, 1]).all():
+        raise ValueError("Return predictions must be binary.")
+    spend = combined[spend_column]
+    if not np.isfinite(spend).all() or spend.lt(0).any():
+        raise ValueError("Spend predictions must be finite and non-negative.")
+    result = combined.loc[combined[return_column].eq(1), [id_column, return_column, spend_column]]
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    result.to_csv(path, index=False)
+    return result

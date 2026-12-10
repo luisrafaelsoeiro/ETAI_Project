@@ -85,7 +85,10 @@ def validate_schema(df: pd.DataFrame, schema_config: dict, non_negative_columns=
         into NaN). Every non-negative column gets min 0 automatically. A limit can be the
         keyword `current_year` or `today`. With `out_of_range_to_nan: true` (used for the
         customer table, which has no later cleaning step) the values are set to NaN here;
-
+      - label window (labelled rows only, `label_window`): a row that carries a target must
+        leave its whole label horizon before the label cutoff (date + horizon_days <
+        label_cutoff), otherwise its label was measured on an incomplete window. Counted only;
+        rows without a target (test.csv, new records) are never checked;
       - allowed categories: each categorical column has a pattern for its labels; a label
         that doesn't match is not a category at all -> NaN, counted. Labels that match but
         were never seen in training are fine: the encoders handle them.
@@ -142,6 +145,17 @@ def validate_schema(df: pd.DataFrame, schema_config: dict, non_negative_columns=
         else:
             add("schema: outside valid range", column, outside.sum(), rule)
 
+    window = schema_config.get("label_window")
+    label_columns = [c for c in (window or {}).get("label_columns", []) if c in out.columns]
+    if label_columns and window["date_column"] in out.columns:
+        labelled = out[label_columns].notna().any(axis=1)
+        dates = pd.to_datetime(out[window["date_column"]], errors="coerce")
+        horizon = pd.Timedelta(days=window["horizon_days"])
+        cutoff = pd.Timestamp(window["label_cutoff"])
+        incomplete = (labelled & (dates + horizon >= cutoff)).fillna(False).astype(bool)
+        add("schema: label window incomplete (labelled rows)", window["date_column"], incomplete.sum(),
+            f"labelled rows: date + {window['horizon_days']} days < {cutoff.date()}")
+
     for column, pattern in schema_config.get("allowed_categories", {}).items():
         if column in out.columns:
             labels = out[column].astype("string").str.strip()
@@ -187,6 +201,36 @@ def standardize_dtypes(df: pd.DataFrame, dtype_config: dict) -> pd.DataFrame:
     out = df.copy()
     for dtype, columns in dtype_config.items():
         for column in columns:
-            if column in out.columns:
-                out[column] = out[column].astype(dtype)
+            if column not in out.columns:
+                continue
+            values = out[column]
+            try:
+                out[column] = values.astype(dtype)
+            except (TypeError, ValueError, OverflowError) as exc:
+                target_dtype = pd.api.types.pandas_dtype(dtype)
+                if not pd.api.types.is_integer_dtype(target_dtype):
+                    raise ValueError(f"Cannot convert {column!r} from {values.dtype} to {dtype}") from exc
+                # Some pandas versions cannot cast an object array directly to a
+                # nullable integer. Retry only after checking numeric equivalence.
+                numeric = pd.to_numeric(values, errors="coerce")
+                bounds = np.iinfo(getattr(target_dtype, "numpy_dtype", target_dtype))
+                observed = values.notna()
+                invalid = observed & (
+                    numeric.isna() | ~np.isfinite(numeric)
+                    | (numeric % 1 != 0)
+                    | (numeric < bounds.min) | (numeric > bounds.max)
+                ).fillna(True)
+                if invalid.any():
+                    examples = values.loc[invalid].head(5).to_dict()
+                    raise ValueError(
+                        f"Cannot convert {column!r} from {values.dtype} to {dtype}: "
+                        f"{int(invalid.sum())} invalid values; examples (index: value): {examples!r}"
+                    ) from exc
+                try:
+                    out[column] = numeric.astype(dtype)
+                except (TypeError, ValueError, OverflowError) as retry_exc:
+                    raise ValueError(
+                        f"Cannot convert {column!r} from {values.dtype} to {dtype} "
+                        "even after numeric normalisation"
+                    ) from retry_exc
     return out

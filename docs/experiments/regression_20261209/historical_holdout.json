@@ -1,0 +1,72 @@
+{
+  "scope": "Historical holdout: actual returners with observed spend, scored once",
+  "model": {
+    "type": "hist_gradient_boosting",
+    "params": {
+      "max_iter": 300,
+      "learning_rate": 0.04,
+      "max_depth": 3,
+      "min_samples_leaf": 40,
+      "l2_regularization": 1.0,
+      "random_state": 42
+    },
+    "target_transform": "none",
+    "rule_blend": {
+      "weight": 0.5,
+      "expression": "purchase_count_365d * prior_mean_purchase_value / 4"
+    }
+  },
+  "n_rows": 685,
+  "rmse": 2389.146856132795,
+  "mae": 1224.6723885959902,
+  "median_ae": 628.3406891348586,
+  "r2": 0.46853001745903156,
+  "bias": -247.38399294870447,
+  "business_rule": {
+    "rmse": 2358.608339423391,
+    "mae": 1266.114618299034,
+    "median_ae": 652.4282456140352,
+    "r2": 0.48202987873557024,
+    "bias": -366.6784114089654
+  },
+  "development_oof": {
+    "model": {
+      "rmse": 1897.3346375199924,
+      "mae": 1211.2135699682924,
+      "median_ae": 714.590353165307,
+      "r2": 0.39124268581629573,
+      "bias": -215.39380994782786
+    },
+    "business_rule": {
+      "rmse": 1957.1449018808596,
+      "mae": 1278.2531870738565,
+      "median_ae": 762.6490384615385,
+      "r2": 0.3522576633798348,
+      "bias": -162.0679024439885
+    },
+    "rows": 2215
+  },
+  "shap": {
+    "scope": "Out-of-fold: last development fold (443 purchases, model fitted on the 2096 earlier training purchases)",
+    "method": "TreeSHAP of the learned model (values in EUR), times 0.5, plus the rule term (0.5 x rule)",
+    "max_additivity_error_eur": 8.185452315956354e-12,
+    "shap_version": "0.51.0"
+  },
+  "tail_errors": {
+    "development_95th_percentile_eur": 6804.798999999996,
+    "development_oof": {
+      "rows": 2215,
+      "above_cutoff_rows": 111,
+      "above_cutoff_squared_error_share": 0.47517257308464395,
+      "pooled_rmse_eur": 1897.3346375199924,
+      "rmse_at_or_below_cutoff_eur": 1410.3152242710064
+    },
+    "historical_holdout": {
+      "rows": 685,
+      "above_cutoff_rows": 45,
+      "above_cutoff_squared_error_share": 0.7085179475903339,
+      "pooled_rmse_eur": 2389.146856132795,
+      "rmse_at_or_below_cutoff_eur": 1334.455370948849
+    }
+  }
+}
