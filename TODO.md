@@ -1,12 +1,15 @@
 # Next steps
 
-Status on 2026-11-25. Branch `classification-modelling` now includes the latest `data-preprocessing` (final feature engineering and selection, dashboard export). Nothing has been merged into `main` yet.
+Status on 2026-12-09. The classification branch integrated `data-preprocessing` by hand on 2026-12-04 (not a git merge); the preprocessing branch's 2026-12-08 recipe (`minmax` + `log1p`) and its `numeric_transform` API are not in this branch. Nothing has been merged into `main` yet. Two decisions are open with the team: the merge strategy and which recipe the final classifier uses (§2).
 
 ## 1. Classification (this branch)
 
-- [x] **Re-run notebook 07 end to end** on the merged code (nb06 final feature lists). Done 2026-12-03 under the 2026-12-02 protocol; every conclusion rewritten from the new outputs with the descriptive fold-by-fold rule.
-- [ ] **Put the chosen model into `config.yaml`**: nb07 selects tuned logistic regression (`C = 0.0128`, `class_weight: balanced`; 2026-12-03 rerun), but the config still has the untuned `{max_iter: 2000}`. The tuned settings are only +0.0005 nested accuracy, and balanced weights shift the probabilities, so decide this together with the threshold item below. SVM now ties logistic regression on one fold and wins the other four (nested 0.719 vs 0.712).
-- [ ] Decide the **classification threshold** for the Kaggle file (0.5 with `class_weight: balanced` predicts only 48.6 % returners against a 60 % rate in the latest period; see nb07 §7).
+- [x] **Re-run notebook 07 end to end** under the F1 protocol (2026-12-07 run): logistic regression selected (nested F1 0.7392), no balanced class weights.
+- [x] **Chosen model in `config.yaml`**: logistic regression, `C` tuned by Optuna (ROC-AUC) inside every run; `C: 0.0128` is only the untuned starting point.
+- [x] **Classification threshold**: a nested comparison shows no F1 gain from a learned threshold, so it is a fixed 0.5 (`threshold_policy: {mode: fixed}`; [evidence](docs/experiments/threshold_policies/README.md)). Rerun it after the recipe decision.
+- [x] **One decision rule** for every comparison: corrected (Nadeau–Bengio) t-test, adopt only a real gain at p < 0.05 (`select_model`; [evaluation corrections §9](docs/evaluation_corrections.md)).
+- [x] **Week 14 explanations** of the final model: `src/explain.py`, `explain` in `config.yaml`, called by `main.py` (results/explain_<run>/), README section.
+- [ ] After the recipe decision: rerun notebook 07's comparison with `select_model`, then `python main.py --task classification` and `python finalize_classification.py --run-dir <that run>`.
 - [ ] Confirm the **column exclusions** on the final model (nb07 §2.1 / nb06 §8–9.1): the 6 excluded columns and `is_first_purchase`.
 - [ ] Test the cheap fixes listed in nb07 §11: log transform or cap of `prior_mean_gap_days`, month as a categorical or cyclic feature, dropping `cost`.
 - [ ] Fill in the "Not changed by this notebook" list in nb07 §11 (it is empty).
@@ -32,9 +35,9 @@ Status on 2026-11-25. Branch `classification-modelling` now includes the latest 
 
 ## 4. Final evaluation and submission
 
-- [ ] **Locked test set:** both nb07 and nb08 have already scored it, so it is no longer unseen. Record this in the README (it still says "has not been scored yet") and do not tune on it again.
-- [ ] Final run with the chosen models: `test_set.evaluate: true`, then `refit_on_all_rows: true`.
-- [ ] Generate and submit the Kaggle file (`results/predictions/classification.csv`), checked against `sample_submission.csv`.
+- [x] **Locked test set:** already scored by nb07 and nb08, so no longer unseen; the README says so. Never tune on it again.
+- [ ] Classification: `python finalize_classification.py --run-dir results/classification_<model>_<run>` on the run of the chosen recipe (scores the locked test once, refits on development + locked rows). Regression: `test_set.evaluate: true`, then `refit_on_all_rows: true`.
+- [ ] Submit the finalisation's `final_deployment/submission.csv` (checked against `sample_submission.csv`).
 
 ## 5. Open items still listed in the README
 

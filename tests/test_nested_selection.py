@@ -9,7 +9,8 @@ from sklearn.pipeline import Pipeline
 from sklearn.metrics import f1_score
 from classification.probability import ThresholdClassifier
 from classification.selection import (choose_threshold,evaluate_candidate,final_configuration,comparison_table,
-    select_one_se,GapTransform,corrected_pvalue)
+    select_one_se,select_model,GapTransform,corrected_pvalue,threshold_window,compare_threshold_policies,
+    threshold_policy_summary)
 from src.evaluate import temporal_folds
 from src.pipeline import save_pipeline,load_pipeline
 
@@ -56,5 +57,47 @@ class SelectionTests(unittest.TestCase):
         t=GapTransform(0,'cap99').fit(np.array([[0.],[1.],[2.]])); self.assertLess(t.transform([[1000.]])[0,0],2.)
     def test_corrected_identical(self):
         self.assertEqual(corrected_pvalue([.7,.8],[.7,.8],[100,200],[50,50]),1.)
+    def test_threshold_modes(self):
+        self.assertIsNone(threshold_window({'mode':'oof'})); self.assertIsNone(threshold_window({'mode':'fixed'}))
+        self.assertEqual(threshold_window({'mode':'recent_oof','months':6}),6)
+        with self.assertRaises(ValueError): threshold_window({'mode':'recent'})
+        p=[.1,.9,.2,.4]; y=[1,0,0,1]; dates=pd.to_datetime(['2018-01-01','2018-02-01','2020-01-01','2020-02-01'])
+        self.assertEqual(choose_threshold(y,p,dates,None)[1]['n'],4)   # all OOF rows
+    def test_fixed_policy_in_nested_protocol(self):
+        task={**self.task,'threshold_policy':{'mode':'fixed'},'threshold':.5}
+        scores,oof,_=evaluate_candidate(self.pipe,self.X,self.y,self.dates,self.folds,task,90)
+        self.assertTrue((scores.threshold==.5).all()); self.assertTrue((oof.threshold==.5).all())
+        best,study,t,info=final_configuration(self.pipe,self.X,self.y,self.dates,task,90,oof)
+        self.assertEqual((t,info,best.threshold),(.5,{},.5)); self.assertEqual(len(study.trials),1)
+    def test_compare_threshold_policies(self):
+        policies={'fixed_0.5':{'mode':'fixed','threshold':.5},'recent':{'mode':'recent_oof','months':18},'all':{'mode':'oof'}}
+        per_fold=compare_threshold_policies(self.pipe,self.X,self.y,self.dates,self.folds,self.task,90,policies)
+        self.assertEqual(set(per_fold.policy),set(policies)|{'hindsight'})
+        self.assertTrue((per_fold[per_fold.policy=='fixed_0.5'].threshold==.5).all())
+        for _,fold in per_fold.groupby('fold'):          # hindsight is the best F1 on the block itself
+            self.assertGreaterEqual(fold.set_index('policy').f1['hindsight']+1e-12,fold.f1.max())
+            self.assertEqual(fold.best_params.nunique(),1)   # one tuned model per fold, shared by every policy
+        # the learned thresholds equal the ones evaluate_candidate learns from the same inner rows
+        scores,_,_=evaluate_candidate(self.pipe,self.X,self.y,self.dates,self.folds,self.task,90)
+        np.testing.assert_allclose(per_fold[per_fold.policy=='recent'].threshold.to_numpy(),scores.threshold.to_numpy())
+        summary=threshold_policy_summary(per_fold,'fixed_0.5')
+        self.assertEqual(summary.loc['fixed_0.5','gain_vs_fixed_0.5'],0)
+        f=per_fold[per_fold.policy=='all']
+        self.assertAlmostEqual(summary.loc['all','pooled_f1'],2*f.tp.sum()/(2*f.tp.sum()+f.fp.sum()+f.fn.sum()))
+    def test_select_model_rule(self):
+        base=pd.DataFrame({'train_n':[100,200,300,400,500],'validation_n':[100]*5,
+                           'validation_start':pd.date_range('2020-01-01',periods=5,freq='90D'),
+                           'validation_end':pd.date_range('2020-03-01',periods=5,freq='90D'),
+                           'validation_f1':[.70,.72,.71,.73,.70]})
+        noisy=base.assign(validation_f1=[.73,.71,.74,.72,.72])            # higher mean, no real gain
+        strong=base.assign(validation_f1=base.validation_f1+[.050,.052,.049,.051,.050])  # consistent gain
+        results={'simple':(base,None,[]),'complex':(noisy,None,[])}
+        chosen,best,evidence=select_model(results,['simple','complex'])
+        self.assertEqual((chosen,best),('simple','complex')); self.assertGreater(evidence.loc['complex','p_corrected'],.05)
+        chosen,_,evidence=select_model({'simple':(base,None,[]),'complex':(strong,None,[])},['simple','complex'])
+        self.assertEqual(chosen,'complex'); self.assertLess(evidence.loc['simple','p_corrected'],.05)
+        with self.assertRaises(ValueError): select_model(results,['simple'])
+        with self.assertRaises(ValueError):
+            select_model({'simple':(base,None,[]),'other':(base.assign(train_n=1),None,[])},['simple','other'])
 
 if __name__=='__main__': unittest.main(verbosity=2)

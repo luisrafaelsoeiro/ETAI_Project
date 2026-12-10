@@ -2,40 +2,28 @@
 
 Explanations are in the fitted model's input space (after fold-local preprocessing),
 not raw euro/day units. The original prediction function is checked before explaining.
+The explanations of the final model (permutation importance, SHAP, LIME) are produced by
+main.py with src/explain.py, which this module reuses for the model input.
 """
 import numpy as np
 import pandas as pd
-from sklearn.pipeline import Pipeline
-from classification.probability import TemporalCalibratedClassifier
+
+from src.explain import model_input, model_probability
 
 
-def model_space(fitted, X, recipe):
+def model_space(fitted, X, recipe=None):
     """Return numeric feature matrix, names, and a class-1 probability callable.
 
-    For SVM, retain the fitted temporal sigmoid after the margin calculation.
-    For projected trees, explain the original pre-projection features, not components.
+    Names come from the fitted pipeline (`get_feature_names_out`), so they follow every
+    active step (selection, anomaly score, indicators). For SVM, retain the fitted temporal
+    sigmoid after the margin calculation. For projected trees, explain the original
+    pre-projection features, not components. Voting blends are not supported (one
+    preprocessing per member). `recipe` is no longer needed and is kept for old calls.
     """
-    base = fitted.estimator_
-    svm = isinstance(base, TemporalCalibratedClassifier)
-    pipeline = base.estimator_ if svm else base
-    if not isinstance(pipeline, Pipeline):
-        raise ValueError('This explanation helper supports individual models, not voting ensembles')
-    z = pipeline[:-1].transform(X)
-    z = z.toarray() if hasattr(z, 'toarray') else np.asarray(z, dtype=float)
-    names = (list(recipe['numeric_features']) + list(recipe['categorical_features']) +
-             ['missing:' + s for s in recipe.get('mnar_indicator_sources', [])] +
-             list(recipe.get('flag_features', [])))
-    if len(names) != z.shape[1] or recipe.get('selection', {}).get('method', 'none') != 'none' or recipe.get('anomaly', {}).get('method', 'none') != 'none':
-        raise ValueError('Feature labels must be adapted to the active preprocessing recipe')
-    estimator = pipeline.steps[-1][1]
-    def probability(a):
-        a = np.asarray(a, dtype=float)
-        if svm:
-            margins = estimator.decision_function(a).reshape(-1, 1)
-            return base.calibrator_.predict_proba(margins)[:, 1]
-        return estimator.predict_proba(a)[:, 1]
-    np.testing.assert_allclose(probability(z), fitted.predict_proba(X)[:, 1], atol=1e-8, rtol=1e-7)
-    return z, names, probability
+    Z = model_input(fitted, X)
+    probability = model_probability(fitted)
+    np.testing.assert_allclose(probability(Z.to_numpy()), fitted.predict_proba(X)[:, 1], atol=1e-8, rtol=1e-7)
+    return Z.to_numpy(), list(Z.columns), probability
 
 
 def campaign(y, target, value, cost=50., uplift=.10):

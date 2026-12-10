@@ -189,3 +189,30 @@ lookahead adds +0.0005 accuracy (€+0.2–0.4 RMSE); the date order adds +0.001
 ## Feature integration — 2026-12-04
 
 The production config adds `active_windows` to both task recipes. The time-dependent corrections above remain unchanged. Notebook 06 §§13–14 and their stored CSVs describe the earlier history protocol, not the merged production pipeline. Notebook 03 §15 and notebook 06 use the archived pre-adoption configuration for historical experiment evidence; stored configuration and normalized data fingerprints are retained. Re-evaluate the combined pipeline on development folds; do not use the already-inspected locked test for recipe selection.
+
+# Audit corrections — 2026-12-09
+
+Branch: `classification-modelling` (starting commit `3058de1`). F1 on the repurchase class is the confirmed Kaggle metric.
+
+## 9. One decision rule for every comparison
+
+Three rules were in use: descriptive fold-by-fold screens (§3 above), notebook 07's one-SE rule with a naive SE (std/√k, which ignores that expanding folds share training rows), and, on the preprocessing branch, notebook 03's corrected t-test. The project now uses one rule everywhere:
+
+> An option replaces the current / simpler one only with a **real gain**: better on average **and** a Nadeau–Bengio corrected resampled t-test p < 0.05 on the same folds (variance × (1/k + n_validation/n_train)). Otherwise the simpler option stays. A p-value above 0.05 is not proof that the options are equal.
+
+- Model selection: `classification.selection.select_model` walks the predeclared simplicity order and returns the first candidate that no other candidate beats in that way. It replaces `select_one_se` for new runs (kept only to reproduce the recorded 7 December run).
+- Preprocessing changes: `src/evaluate.py → corrected_ttest` on the preprocessing branch (notebook 03), same formula.
+- The 7 December choice does not change: logistic regression had the highest mean F1, so no candidate could beat it; the smallest corrected p versus it was 0.21 (oblique tree, notebook 07 §4 table).
+- The correction is still approximate for expanding temporal folds; p-values remain evidence, not proof.
+
+## 10. The decision threshold
+
+Notebook 07 froze the F1-best threshold of the most recent 18 months of out-of-fold rows (0.3677). A nested comparison (each outer fold learns its threshold from inner out-of-fold rows only; `python -m classification.threshold_experiment`) shows no F1 gain over a fixed 0.5: mean F1 0.7401 (fixed 0.5) vs 0.7395 (recent 18 months, p = 0.96) vs 0.7389 (all out-of-fold rows). The F1-best threshold in hindsight moves with each period's repurchase rate (0.37–0.55), so a threshold learned on the past does not carry over. Under §9 the fixed 0.5 stays: `threshold_policy: {mode: fixed}`. Evidence: [threshold policies](experiments/threshold_policies/README.md). `main.py` now runs every tuned classifier through the nested protocol of notebook 07 (`evaluate_candidate`), whatever the threshold policy, and archives the run in the layout `finalize_classification.py` reads.
+
+## 11. Explanations of the final model (notebook 14)
+
+`src/explain.py` and the `explain` section of `config.yaml`: `main.py` explains the model refit on all development rows (the saved model) with permutation importance per temporal fold (original columns and groups of correlated columns), SHAP on 1,000 development rows with 100 background rows (probability units; additivity checked), and SHAP + LIME for two purchases, with LIME's fidelity and stability over seeds. Permutation importance fills each fold's validation rows with that fold's history step **before** shuffling, so a shuffled gap is not refilled from the customer's history. Notebook 07's SHAP/LIME (30 rows, scaled model space) remain fold-level diagnostics. `model_space` now takes its feature names from `get_feature_names_out` instead of building them by hand.
+
+## 12. Reproducible finalisation
+
+`finalize_classification.py --run-dir <archive>` no longer hard-codes the run name, threshold, row counts or F1. The model, parameters and threshold come from the archive's `frozen_config.yaml` and are checked against the archived study, comparison, fold scores, out-of-fold predictions (the threshold is recomputed from them with the experiment's policy) and fold models. `main.py` writes the same archive layout as notebook 07, so the final submission can be regenerated from code, without the notebook's local `results/` folder.
