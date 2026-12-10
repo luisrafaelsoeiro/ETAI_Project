@@ -27,9 +27,53 @@ Four encoders (one-hot, ordinal, count, target) crossed with four numeric scaler
 
 These scores are not an assessment of the configured regression forest. Scaling changes the effective regularisation at fixed C/alpha, so revisit recipe choices alongside hyperparameters for shortlisted models. The best observed grid score is development-selection evidence, not an independent estimate of the selection procedure's final performance. Production configuration was not changed.
 
+## 1b. Encoder × scaler × numeric transform — 2026-12-08
+
+Supersedes section 1. The same grid with `numeric_transform` (`none` / `log1p`) as a third factor: 32 recipes per task, same comparison models, folds and protocol. `log1p` logs the non-negative numeric columns whose training-fold skewness is above 2 (21 of 24 on the classification development rows). Note that the scores without `log1p` differ from section 1, because the feature lists and data have changed since.
+
+| Task / comparison model | Recipe | Mean score | Difference from previous | Folds better |
+|---|---|---:|---:|---:|
+| Classification / logistic regression | target + standard + none, previous | accuracy 0.7117 | reference | — |
+| Classification / logistic regression | target + minmax + none | accuracy 0.7119 | +0.0002 | 1/5 |
+| Classification / logistic regression | target + standard + log1p | accuracy 0.7152 | +0.0036 | 3/5 |
+| Classification / logistic regression | target + minmax + log1p, adopted | accuracy 0.7195 | +0.0079 | 4/5 |
+| Regression / Ridge | target + minmax + none, previous | RMSE 2025.67 euros | reference | — |
+| Regression / Ridge | target + minmax + log1p, adopted | RMSE 2000.11 euros | 25.55 euros better | 3/5 |
+
+`log1p` improves the mean score of all 16 encoder × scaler pairs for classification and 15/16 for regression. **Decision.** Production configuration changed: `numeric_transform: log1p` for both tasks and `scaler: minmax` for classification. No recipe improves on every fold; see notebook 05 section 2 and the [decision register](preprocessing_decisions.md), item 8. Per-fold and paired scores: `encoding_scaling_*.csv` in [experiments/recipe_comparisons](experiments/recipe_comparisons/).
+
+**C / alpha check.** The target-encoded recipes (standard / minmax / robust × `none` / `log1p`) were also scored with C (logistic regression) or alpha (Ridge) from 0.001 to 100 on the same folds (`regularisation_by_recipe.csv`). At each recipe's own best value the scalers nearly tie: classification robust + log1p 0.7212 (C = 0.1), minmax + log1p 0.7195 (C = 1), standard + log1p 0.7186 (C = 0.1); Ridge 1969.6, 1973.6 and 1976.0 euros. Most of min-max's lead at fixed C = 1 / alpha = 1 was regularisation. `log1p` still helps every scaler at its best value (+0.004 to +0.006 accuracy, 9 to 45 euros). The recipe stays target + minmax + log1p; Ridge's alpha (10 is 26.5 euros better than 1, on 3/5 folds) belongs to its tuning.
+
 ## 2. Missingness association labels
 
-The notebook's diagnostic table now reports `association_screen`: `none detected` or `detected; assess indicator`. It no longer labels these test outcomes as MCAR or MAR/MNAR. The table and the raw-tenure check were re-executed on the 5024 classification development rows, excluding holdout labels. The raw-tenure p-value is 0.834; it does not establish MCAR. Missingness-mechanism and indicator choices need separate reasoning; an association alone does not automatically select an imputer or justify a flag. See the [decision register](preprocessing_decisions.md).
+The notebook's screen reports `none detected`, `pattern; assess indicator` or `too few gaps to judge`. It does not label these outcomes as MCAR or MAR/MNAR. Reworked on 2026-12-04, on the 5024 classification development rows (557 customers), excluding holdout labels:
+
+- Mann-Whitney and chi-squared tests keep the Bonferroni threshold (0.05 / tests per column), and every test now also reports an effect size: P(higher if missing), with strength |2P − 1|, or Cramér's V. A link is relevant only if it passes Bonferroni and has a strength of at least 0.1.
+- A gradient-boosting model predicts each missing flag from the other features, out-of-fold with each customer's rows in one fold (ROC-AUC; 0.5 = no pattern). Row-level p-values count a customer's ~9 rows as independent evidence.
+- `profile_completeness` is left out when screening the customer-table columns, because it is computed from their gaps.
+
+| Column | Missing rows / customers | Relevant links | Gap AUC | Screen |
+|---|---|---|---|---|
+| `spend_365d` | 138 / 91 | 10 (tenure: P = 0.68) | 0.658 | pattern |
+| `prior_max_purchase_value` | 36 / 30 | 4 (`prior_std_gap_days`: P = 0.71) | 0.676 | pattern |
+| `payment_type`, `salesperson`, `transport_method` | 144–158 / 101–108 | 0 | 0.481–0.520 | none detected |
+| `commercial_region`, `island` | 21 / 8 | 13 | 1.000, 0.737 | pattern |
+| `municipality` | 131 / 35 | 25 | 0.992 | pattern |
+| `days_since_previous_purchase`, `prior_mean_gap_days` | 6 / 6 | 0 | — | too few gaps |
+
+No column has a relevant link to the target (municipality passes Bonferroni at Cramér's V 0.06). The geography gaps are mostly customers abroad: 127 of the 131 rows without a municipality are outside CT10, and 95% of them pay no tax. In the raw data, `spend_365d` gaps are unrelated to tenure (p = 0.834, P = 0.50); the tenure pattern comes from the identity fill.
+
+**Indicator comparison (section 3.1)**, configured recipes and models, five temporal folds (regression: seeds 42, 1, 2 averaged within each fold); differences against the current `[spend_365d]`:
+
+| Variant | Classification accuracy | Regression RMSE |
+|---|---|---|
+| current (`spend_365d`) | 0.7117 | 1938.77 euros |
+| no indicator | −0.0033, better on 0/5 | 0.47 euros better, 1/5 |
+| + `prior_max_purchase_value` | −0.0005, 1/5 | 0.26 euros better, 1/5 |
+| every column with a pattern | −0.0005, 1/5 (same set as above) | 0.51 euros worse, 2/5 |
+| every column with gaps | −0.0002, 1/5 | 0.79 euros better, 2/5 |
+
+**Decision.** Keep `mnar_indicator_sources: [spend_365d]`. Regression differences are well inside the fold SD (2–4 euros). See the [decision register](preprocessing_decisions.md).
 
 ## 3. Expanded KNN sensitivity analysis
 

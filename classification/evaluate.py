@@ -17,6 +17,8 @@ SCORING = {
     "f1": "f1",
     "roc_auc": "roc_auc",
     "average_precision": "average_precision",
+    "brier": "neg_brier_score",
+    "log_loss": "neg_log_loss",
 }
 
 

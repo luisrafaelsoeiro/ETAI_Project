@@ -83,13 +83,19 @@ def build_anomaly_step(anomaly_config: dict, random_state=None):
 
 
 class SkewLog1p(TransformerMixin, BaseEstimator):
-    def __init__(self, columns, minimum_skew=2):
+    """`log1p` on the non-negative columns whose training-fold |skewness| exceeds
+    `minimum_skew`. `targets` (optional) limits the candidates to those columns, e.g. the
+    money and count columns (notebook 04, section 8); None = every numeric column."""
+
+    def __init__(self, columns, minimum_skew=2, targets=None):
         self.columns = columns
         self.minimum_skew = minimum_skew
+        self.targets = targets
 
     def fit(self, X, y=None):
         frame = pd.DataFrame(np.asarray(X), columns=self.columns)
-        self.columns_ = [c for c in self.columns
+        candidates = self.columns if self.targets is None else [c for c in self.columns if c in set(self.targets)]
+        self.columns_ = [c for c in candidates
                          if frame[c].min() >= 0 and abs(frame[c].skew()) > self.minimum_skew]
         self.positions_ = [list(self.columns).index(c) for c in self.columns_]
         return self
@@ -107,16 +113,24 @@ class SkewLog1p(TransformerMixin, BaseEstimator):
 
 
 class Winsorizer(TransformerMixin, BaseEstimator):
-    def __init__(self, columns, lower=0.01, upper=0.99):
+    """Clips each column at the `lower`/`upper` quantiles learned on the training fold.
+    `targets` (optional) limits the clipping to those columns; the others pass unchanged."""
+
+    def __init__(self, columns, lower=0.01, upper=0.99, targets=None):
         self.columns = columns
         self.lower = lower
         self.upper = upper
+        self.targets = targets
 
     def fit(self, X, y=None):
         if not 0 <= self.lower <= self.upper <= 1:
             raise ValueError("Winsorisation quantiles must satisfy 0 <= lower <= upper <= 1.")
+        X = np.asarray(X, dtype=float)
         self.lower_limits_ = np.quantile(X, self.lower, axis=0)
         self.upper_limits_ = np.quantile(X, self.upper, axis=0)
+        if self.targets is not None:
+            keep = ~np.isin(np.asarray(self.columns, dtype=object), list(self.targets))
+            self.lower_limits_[keep], self.upper_limits_[keep] = -np.inf, np.inf
         return self
 
     def transform(self, X):

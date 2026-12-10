@@ -1,0 +1,35 @@
+model:
+  type: logistic_regression
+  params:
+    max_iter: 2000
+    C: 0.0128
+    random_state: 42
+preprocessing:
+  encoder: target
+  scaler: standard
+  exclude_features:
+  - document_series
+  - shipping_cost
+  - invoice_count_current_purchase
+  extra_numeric_features:
+  - active_windows
+tuning:
+  enabled: true
+  metric: roc_auc
+  nested_n_trials: 20
+  inner_splits: 3
+  min_inner_train_rows: 200
+  random_state: 42
+policies:
+  fixed_0.5:
+    mode: fixed
+    threshold: 0.5
+  recent_oof_18m:
+    mode: recent_oof
+    months: 18
+  all_oof:
+    mode: oof
+reference: fixed_0.5
+development_rows: 5024
+folds: 5
+gap_days: 90

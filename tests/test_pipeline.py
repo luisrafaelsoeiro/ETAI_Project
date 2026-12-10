@@ -10,6 +10,7 @@ predicting new records with the complete pipeline, Optuna tuning with nested tem
 and the Kaggle submission format.
 """
 import copy
+import json
 import os
 import sys
 import tempfile
@@ -188,6 +189,31 @@ def test_numeric_transforms_follow_original_unit_imputation_and_fit_only_trainin
     extreme["spend_365d"] = 100000.
     assert cap_prep.transform(extreme)[0, 3] == 85.
     assert cap.upper_limits_[3] == 85., "prediction must not relearn quantiles"
+    def transform_step(value):   # the unfitted numeric pipeline's transform step
+        numeric_pipeline = {name: step for name, step, _ in
+                            build_preprocessor({**recipe, "numeric_transform": value}).transformers}["numeric"]
+        return numeric_pipeline.named_steps["outlier_transform"]
+    assert isinstance(transform_step("log1p"), SkewLog1p), "config.yaml names the transform"
+    assert transform_step("none") == "passthrough"
+    try:
+        build_preprocessor({**recipe, "numeric_transform": "sqrt"})
+        raise AssertionError("an unknown numeric_transform must be rejected")
+    except ValueError:
+        pass
+
+
+def test_numeric_transforms_can_be_limited_to_target_columns():
+    from src.outliers import SkewLog1p, Winsorizer
+    columns = ["net_total", "customer_tenure_days"]
+    X = np.array([[1., 10.], [3., 20.], [100., 30.], [1000., 4000.]])
+    log = SkewLog1p(columns, minimum_skew=-np.inf, targets=["net_total"]).fit(X)
+    assert log.columns_ == ["net_total"]
+    out = log.transform(X)
+    assert np.allclose(out[:, 0], np.log1p(X[:, 0])) and np.array_equal(out[:, 1], X[:, 1])
+    clip = Winsorizer(columns, .25, .75, targets=["net_total"]).fit(X)
+    out = clip.transform(X)
+    assert out[:, 0].max() == np.quantile(X[:, 0], .75), "target column is clipped"
+    assert np.array_equal(out[:, 1], X[:, 1]), "other columns pass unchanged"
 
 
 def test_anomaly_score_appends_one_column_fitted_on_training_rows_only():
@@ -693,6 +719,146 @@ def test_column_estimates_and_structural_rows_in_the_imputer():
     assert out["prior_max_purchase_value"].tolist() == [260, 77, 900], "median of the row's purchase-count band"
 
 
+# ---------------------------------------------------------------- week 10: imputers as a setting
+def _recipe_with(imputation_overrides, task="classification"):
+    recipe = copy.deepcopy(task_data(task)["preprocessing_config"])
+    recipe["imputation"] = {**recipe["imputation"], **imputation_overrides}
+    return recipe
+
+
+def test_every_numeric_imputer_is_a_setting_and_only_fills_gaps():
+    from src.preprocessing import _NUMERIC_IMPUTERS
+    data = task_data("classification")
+    numeric = data["preprocessing_config"]["numeric_features"]
+    history = data["X_dev"].iloc[:1500]
+    for strategy in _NUMERIC_IMPUTERS:
+        recipe = _recipe_with({"numeric_strategy": strategy, "n_estimators": 5, "max_iter": 2})
+        prep = build_preprocessor(recipe).fit(history, data["y_dev"].iloc[:1500])
+        step = prep.named_transformers_["numeric"].named_steps["impute"]
+        X = history[numeric].astype("float64")
+        out = step.transform(X)
+        assert out.shape == X.shape and not np.isnan(out).any(), f"{strategy} must fill every gap"
+        observed = X.notna().to_numpy()
+        assert np.allclose(out[observed], X.to_numpy()[observed]), f"{strategy} must keep observed values"
+        assert (step.scaler_ is not None) == (strategy in ("knn", "iterative", "random_forest")), \
+            "model-based imputers work in scaled space"
+    assert "numeric_strategy" in expect_error(build_preprocessor, _recipe_with({"numeric_strategy": "magic"}))
+
+
+def test_categorical_helpers_are_seen_by_model_based_imputers_but_never_output():
+    data = task_data("classification")
+    numeric, categories = (data["preprocessing_config"][k] for k in ("numeric_features", "categorical_features"))
+    train = data["X_dev"].iloc[:1500]
+    for strategy, expected in [("knn", categories), ("median", [])]:
+        recipe = _recipe_with({"numeric_strategy": strategy, "categorical_helpers": True})
+        prep = build_preprocessor(recipe).fit(train, data["y_dev"].iloc[:1500])
+        step = prep.named_transformers_["numeric"].named_steps["impute"]
+        assert list(step.helper_features) == list(expected), "a median has no use for the categories"
+        out = step.transform(train[numeric + list(expected)])
+        assert out.shape == (len(train), len(numeric)), "the step outputs the numeric columns only"
+    # categories it never saw, and gaps in them, are accepted at prediction time
+    knn = build_preprocessor(_recipe_with({"numeric_strategy": "knn", "categorical_helpers": True}))
+    knn.fit(train, data["y_dev"].iloc[:1500])
+    new = train.head(3).copy()
+    new[categories[0]] = new[categories[0]].astype(object)
+    new.loc[new.index[0], categories[0]], new.loc[new.index[1], categories[0]] = "never seen", np.nan
+    assert np.isfinite(knn.transform(new)).all()
+
+
+def test_multiple_imputation_trains_one_pipeline_per_drawn_dataset_and_averages():
+    from src.pipeline import MultipleImputationClassifier, MultipleImputationRegressor, fitted_imputer, imputer_label
+    data = task_data("classification")
+    recipe = _recipe_with({"numeric_strategy": "iterative", "n_imputations": 3, "random_state": 7})
+    ensemble = build_pipeline(recipe, TASKS["classification"].model.build_model(config()["classification"]["model"]))
+    assert isinstance(ensemble, MultipleImputationClassifier) and imputer_label(recipe) == "iterative x3"
+    ensemble.fit(data["X_dev"], data["y_dev"])
+    imputers = [fitted_imputer(p) for p in ensemble.pipelines_]
+    assert [i.random_state for i in imputers] == [7, 8, 9], "one seed per completed dataset"
+    assert all(p.get_params()["prep__numeric__impute__imputer__sample_posterior"] for p in ensemble.pipelines_), \
+        "every copy is trained on a drawn dataset"
+    first = ensemble.predict_proba(data["X_kaggle"])
+    members = np.mean([p.predict_proba(data["X_kaggle"]) for p in ensemble.pipelines_], axis=0)
+    assert np.allclose(first, members) and np.allclose(ensemble.predict_proba(data["X_kaggle"]), first), \
+        "the average of the copies, reproducible: no new draw at prediction time"
+    assert np.allclose(ensemble.predict_proba(data["X_kaggle"].iloc[::-1])[::-1], first), "independent of the batch"
+    assert not np.allclose(*[p.predict_proba(data["X_dev"])[:, 1] for p in ensemble.pipelines_[:2]]), \
+        "the copies differ: each learned from another completed dataset"
+    assert set(np.unique(ensemble.predict(data["X_kaggle"]))) <= {0, 1}
+    regression = build_pipeline(_recipe_with({"numeric_strategy": "iterative", "n_imputations": 2}, "regression"),
+                                TASKS["regression"].model.build_model({"type": "ridge"}))
+    assert isinstance(regression, MultipleImputationRegressor)
+    assert "iterative" in expect_error(build_pipeline, _recipe_with({"numeric_strategy": "knn", "n_imputations": 2}),
+                                       TASKS["classification"].model.build_model({"type": "dummy"}))
+
+
+def test_corrected_paired_test_inflates_the_variance_of_fold_differences():
+    from src.evaluate import corrected_paired_test, fold_test_train_ratio
+    a, b = [0.72, 0.70, 0.74, 0.71, 0.73], [0.70, 0.69, 0.71, 0.70, 0.70]
+    plain = corrected_paired_test(a, b, 0.0)
+    corrected = corrected_paired_test(a, b, 0.25)
+    assert corrected["mean_advantage"] > 0 and corrected["p_value"] > plain["p_value"], "correction -> larger p"
+    assert np.isclose(corrected_paired_test(b, a, 0.25, higher_is_better=False)["t"], corrected["t"]), \
+        "positive = A better, for errors too"
+    folds = [(np.arange(100), np.arange(100, 150)), (np.arange(150), np.arange(150, 200))]
+    assert np.isclose(fold_test_train_ratio(folds), (0.5 + 1 / 3) / 2)
+
+
+# ---------------------------------------------------------------- week 10: predict.py
+def _saved_models(folder):
+    from src.pipeline import save_pipeline
+    for task in TASKS:
+        data = task_data(task)
+        save_pipeline(task_pipeline(task).fit(data["X_dev"], data["y_dev"]), Path(folder) / f"{task}_pipeline.joblib")
+    cfg = copy.deepcopy(config())
+    cfg["output"]["models_dir"] = str(folder)
+    path = Path(folder) / "config.yaml"
+    path.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+    return path
+
+
+def test_predict_cli_gives_one_prediction_per_input_row():
+    import predict
+    with tempfile.TemporaryDirectory() as folder:
+        cfg_path = _saved_models(folder)
+        out = Path(folder) / "predictions.csv"
+        assert predict.main(["data/examples/new_purchases.csv", str(out), "--config", str(cfg_path)]) == 0
+        new = pd.read_csv("data/examples/new_purchases.csv")
+        written = pd.read_csv(out)
+        assert len(written) == len(new) == 20, "rows out = rows in"
+        assert written["ID"].tolist() == new["ID"].tolist(), "same ids, same order, duplicates kept"
+        assert written.notna().all().all() and set(written["repeat_purchase_90d"]) <= {0, 1}
+        assert written.iloc[14].equals(written.iloc[15]), "the same purchase twice gets the same prediction"
+        # test.csv through predict.py = the pipeline on the prepared test.csv matrix
+        test_out = Path(folder) / "test_predictions.csv"
+        assert predict.main(["data/raw/test.csv", str(test_out), "--config", str(cfg_path)]) == 0
+        loaded = joblib.load(Path(folder) / "classification_pipeline.joblib")
+        expected = loaded.predict_proba(task_data("classification")["X_kaggle"])[:, 1]
+        assert np.allclose(pd.read_csv(test_out)["repeat_probability"], expected, atol=1e-6)
+
+
+def test_predict_stops_clearly_on_missing_columns_and_warns_on_other_library_versions():
+    import predict
+    from src.pipeline import load_pipeline, versions_path
+    new = pd.read_csv("data/examples/new_purchases.csv").drop(columns=["Custo", "payment_type"])
+    message = expect_error(predict.predict, new, {}, config())
+    assert "cost" in message and "payment_type" in message, "names every missing column"
+    with tempfile.TemporaryDirectory() as folder:
+        cfg_path = _saved_models(folder)
+        broken = Path(folder) / "broken.csv"
+        new.to_csv(broken, index=False)
+        assert predict.main([str(broken), str(Path(folder) / "out.csv"), "--config", str(cfg_path)]) == 1
+        model = Path(folder) / "classification_pipeline.joblib"
+        versions = json.loads(versions_path(model).read_text(encoding="utf-8"))
+        assert versions["scikit-learn"] and versions["xgboost"], "the versions are saved next to the model"
+        versions["scikit-learn"] = "0.0.1"
+        versions_path(model).write_text(json.dumps(versions), encoding="utf-8")
+        import warnings
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            load_pipeline(model)
+        assert any("library versions" in str(w.message) for w in caught)
+
+
 def test_schema_validation_flags_and_repairs():
     cfg = config()
     raw = load_data(cfg["data"]["test_path"]).head(5)
@@ -709,6 +875,22 @@ def test_schema_validation_flags_and_repairs():
     assert counts[("schema: label not allowed -> NaN", "payment_type")] == 1 and pd.isna(out["payment_type"].iloc[0])
     assert counts[("schema: non-numeric -> NaN", "cost")] == 1 and pd.api.types.is_numeric_dtype(out["cost"])
     assert "Missing required columns" in expect_error(validate_schema, table.drop(columns=["net_total"]), cfg["schema"])
+
+
+def test_label_window_is_checked_on_labelled_rows_only():
+    cfg = config()
+    step = ("schema: label window incomplete (labelled rows)", "purchase_date")
+    train = standardize_columns(load_data(cfg["data"]["train_path"]).head(3), cfg["diagnostics"]["column_renames"])
+    train["purchase_date"] = ["2025-02-22", "2025-02-23", "2025-04-01"]   # last allowed day, then two too late
+    counts = validate_schema(train, cfg["schema"], cfg["diagnostics"]["non_negative_columns"])[1].set_index(["step", "column"])["values"]
+    assert counts[step] == 2, "a labelled purchase needs its whole 90-day window before the label cutoff"
+    no_labels = train.assign(repeat_purchase_90d=np.nan, spend_next_90d=np.nan)
+    counts = validate_schema(no_labels, cfg["schema"], cfg["diagnostics"]["non_negative_columns"])[1].set_index(["step", "column"])["values"]
+    assert counts[step] == 0, "rows without a label (test.csv, new records) are never checked"
+    for name in ["train", "test"]:   # the real files pass
+        table = standardize_columns(load_data(cfg["data"][f"{name}_path"]), cfg["diagnostics"]["column_renames"])
+        report = validate_schema(table, cfg["schema"], cfg["diagnostics"]["non_negative_columns"])[1]
+        assert report.loc[report["step"] == step[0], "values"].sum() == 0, name
 
 
 def test_placeholder_tokens_become_nan_and_are_reported():
@@ -924,6 +1106,75 @@ def test_active_windows_counts_disjoint_periods_and_preserves_missingness():
     for index in rows.index:
         single = add_derived_features(rows.loc[[index]], spec)
         np.testing.assert_allclose(single["active_windows"], result.loc[[index], "active_windows"], equal_nan=True)
+
+
+def test_active_windows_is_common_to_both_tasks():
+    for task in TASKS:
+        prepared = task_data(task)
+        recipe = prepared["preprocessing_config"]
+        assert recipe["numeric_features"].count("active_windows") == 1
+        for split in ("X_dev", "X_kaggle"):
+            values = prepared[split]["active_windows"].dropna()
+            assert values.between(0, 4).all() and (values % 1 == 0).all()
+    # History may recover gaps/categories, but not the counts defining active_windows.
+    data = task_data("classification")
+    history = classification_pipeline().named_steps["history"]
+    X = data["X_dev"]
+    train, valid = next(iter(temporal_folds(data["extras_dev"][config()["data"]["date_column"]],
+                                            config()["cv"]["n_splits"], config()["cv"]["gap_days"])))
+    history.fit(X.iloc[train])
+    transformed = history.transform(X.iloc[valid])
+    pd.testing.assert_series_equal(transformed["active_windows"], X.iloc[valid]["active_windows"])
+
+
+def test_count_encoder_counts_training_rows_only():
+    """nb03 14: the sklearn CountEncoder that replaces category_encoders."""
+    from src.preprocessing import CountEncoder, _ENCODERS
+    train = pd.DataFrame({"a": ["x", "x", "y", None], "b": ["p", "q", "q", "q"]})
+    encoder = CountEncoder().fit(train)
+    later = pd.DataFrame({"a": ["x", "y", "z", None], "b": ["q", "p", "r", "q"]})
+    assert encoder.transform(later).tolist() == [[2, 3], [1, 1], [0, 0], [0, 3]]   # unseen / missing -> 0
+    assert list(encoder.get_feature_names_out()) == ["a", "b"]
+    assert isinstance(_ENCODERS["count"](42), CountEncoder)
+    assert "fitted on 2 columns" in expect_error(encoder.transform, later[["a"]])
+    # same codes as the replaced library, on the pipeline's imputed categories, where it is still installed
+    try:
+        from category_encoders import CountEncoder as LibraryCountEncoder
+    except ImportError:
+        return
+    data = task_data("classification")
+    categorical = data["preprocessing_config"]["categorical_features"]
+    train_idx, valid_idx = temporal_folds(data["extras_dev"][config()["data"]["date_column"]],
+                                          config()["cv"]["n_splits"], config()["cv"]["gap_days"])[0]
+    cats = data["X_dev"][categorical].astype("object").fillna("Missing")
+    ours = CountEncoder().fit(cats.iloc[train_idx]).transform(cats.iloc[valid_idx])
+    theirs = LibraryCountEncoder(handle_unknown=0, handle_missing=0).fit(cats.iloc[train_idx]).transform(cats.iloc[valid_idx])
+    np.testing.assert_array_equal(ours, theirs.to_numpy(dtype=float))
+
+
+def test_corrected_ttest_is_the_nadeau_bengio_rule():
+    from scipy.stats import t as student_t
+    from src.evaluate import corrected_ttest
+    folds = [(np.arange(100 * k), np.arange(50)) for k in range(1, 6)]
+    a = np.array([.75, .74, .76, .75, .77])
+    b = a - np.array([.02, .03, .01, .02, .03])
+    result = corrected_ttest(a, b, folds)
+    d = a - b
+    ratio = np.mean([50 / (100 * k) for k in range(1, 6)])
+    t = d.mean() / np.sqrt((1 / 5 + ratio) * d.var(ddof=1))
+    assert np.isclose(result["t_statistic"], t)
+    assert np.isclose(result["p_value"], 2 * student_t.sf(abs(t), 4))
+    assert result["adopt"] and result["folds_a_better"] == 5
+    plain = 2 * student_t.sf(abs(d.mean() / (d.std(ddof=1) / np.sqrt(5))), 4)
+    assert result["p_value"] > plain                                  # the correction is more cautious
+    assert not corrected_ttest(b, a, folds)["adopt"]                  # a real loss is never adopted
+    noisy = corrected_ttest(a, a - np.array([.03, -.02, .02, -.01, .01]), folds)
+    assert noisy["mean_advantage"] > 0 and not noisy["adopt"]         # better on average, but noise
+    errors = corrected_ttest([10., 11., 12., 10., 11.], [12., 13., 13., 12., 14.], folds, higher_is_better=False)
+    assert errors["mean_advantage"] > 0 and errors["adopt"]           # lower RMSE = better
+    same = corrected_ttest(a, a, folds)
+    assert same["p_value"] == 1.0 and not same["adopt"]
+    assert "folds" in expect_error(corrected_ttest, a, b, folds[:4])
 
 
 def test_spend_prediction_rule_is_the_same_for_scoring_and_inference():
