@@ -57,6 +57,8 @@ def summarize(out, policy='fixed_0.5'):
         arm, seed = path.name[:-len('_per_fold.csv')].rsplit('_seed', 1)
         d = pd.read_csv(path)
         scores[(arm, int(seed))] = d[d.policy == policy].set_index('fold').sort_index()
+    if ('lr', 42) not in scores:
+        raise SystemExit(f'No lr_seed42_per_fold.csv in {out}: run the lr arm there, then --summarize.')
     reference = scores[('lr', 42)]
     rows = []
     for (arm, seed), s in scores.items():
@@ -94,6 +96,8 @@ def main():
     args = parser.parse_args()
     if not args.summarize:
         run(args.config, args.arms, args.seeds, args.out)
+        if 'lr' not in args.arms and not (args.out / 'lr_seed42_per_fold.csv').exists():
+            return                     # a partial run (e.g. in parallel): summarise once all arms are in one folder
     table, summary, per_fold = summarize(args.out)
     print(table.round(4).to_string(index=False))
     print(summary.round(4).to_string())
