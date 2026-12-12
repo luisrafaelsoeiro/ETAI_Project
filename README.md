@@ -320,16 +320,16 @@ Outputs are under the run's `final_deployment/` directory: `locked_test_metrics.
 
 ### Explanations of the final model (week 14)
 
-`main.py` explains the saved model, the logistic regression refit on all 5,024 development rows (`src/explain.py`, settings in `config.yaml → explain`, outputs in `results/explain_<run>/`). Explanations describe what the model uses, not causes. Numbers below: run `20261209_094407_981322` (current recipe; rerun after the recipe decision).
+`main.py` explains the classifier refit on all 5,024 development rows, the oblique random forest + calendar (`src/explain.py`, settings in `config.yaml → explain`, outputs in `results/explain_<run>/`); `classification/automated_explainability.py` also explains the five outer-fold models (diagnostic). Explanations describe what the model uses, not causes. Numbers below: run `20261212_200008_200663` (clean clone, 12 December 2026).
 
-- **Permutation importance**: how much F1 drops when one original column is shuffled in the validation rows of each temporal fold (the pipeline is refit on each fold's training rows). **Top 3: `prior_purchase_count` (−0.023 F1), `purchase_count_90d` (−0.018), `total_tax` (−0.018).**
-- **SHAP** (probability units, 1,000 rows, 100 background rows; additivity error 2e-10): **top 3 by mean |SHAP|: `purchase_count_90d`, `purchase_count_365d`, `spend_365d`.**
-- The two rankings differ because the recent-activity columns are strongly correlated: shuffling one of them costs little while the others still carry the information, but SHAP shares the effect among them. Shuffled together, the recent purchase counts cost −0.034 F1, the largest effect of all. The message is the same: **a customer who bought often and recently is likely to buy again.**
+- **Permutation importance** (drop in F1 when one original column is shuffled in the validation rows of each temporal fold; the pipeline is refit on each fold's training rows): single columns matter little and their fold-to-fold spread is larger than their mean, because the forest finds the same information in correlated columns. Shuffled together, **the recent purchase counts cost −0.022 F1 and the recent spend −0.012**, the largest effects; the purchase-history size costs −0.003. The calendar columns are each small (weekday −0.002, month sine −0.002).
+- **SHAP** (probability units, 1,000 rows, 100 background rows; additivity error 2e-15): **top 3 by mean |SHAP|: `purchase_count_365d`, `spend_90d`, `line_discount_total`.**
+- The message is the same as with the earlier logistic regression: **a customer who bought often and recently is likely to buy again**; the calendar adds a smaller seasonal effect.
 
-Two purchases, in plain words (SHAP starts from the average probability, 0.56; LIME checks it with a local linear model):
+Two purchases, in plain words (SHAP starts from the average probability, 0.57; LIME checks it with a local linear model):
 
-- **Purchase 10006410 → 93 % chance of a repurchase (predicted yes).** This customer bought 14 times in the last year, spent about €16,700 in it, has 28 earlier purchases and once bought for €9,300. Each of these raises the probability; the year's purchase count alone adds about 12 points. LIME names the same three drivers with every seed (fidelity R² 0.40).
-- **Purchase 10005696 → 31 % (predicted no).** No purchase in the previous 90 days or year, no spend in the last year, and no repeat-gap history: each lowers the probability by 4–8 points. A large discount on this purchase pushes it up a little (+6 points) but not enough. LIME agrees on the main drivers but its third feature changes with the seed (fidelity R² 0.22), so treat that local explanation as rough.
+- **Purchase 10001386 → 89 % chance of a repurchase (predicted yes).** 14 purchases in the last year, 6 in the last 90 days and 9 in the last 180, active in all four recent windows: each raises the probability (the year's count alone +7 points). LIME names the same three purchase counts with every seed (fidelity R² 0.40–0.42).
+- **Purchase 10006326 → 28 % (predicted no).** One purchase in the last year, no spend in the last 90 days and no line discount: each lowers the probability by 3–4 points. LIME agrees on the first two drivers; its third changes with the seed (fidelity R² 0.31), so treat that local explanation as rough.
 
 ### Time-dependent data
 
