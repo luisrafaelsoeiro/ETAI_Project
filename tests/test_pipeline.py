@@ -936,7 +936,7 @@ def test_tuning_and_nested_cv_run_on_temporal_folds():
     scoring = select_scoring(TASKS["classification"].evaluate.SCORING, cfg["classification"]["metrics"])
     dates = data["extras_dev"][cfg["data"]["date_column"]]
     folds = temporal_folds(dates, 3, cfg["cv"]["gap_days"])
-    space = cfg["classification"]["tuning"]["search_spaces"]["logistic_regression"]
+    space = cfg["classification"]["tuning"]["search_spaces"][cfg["classification"]["model"]["type"]]  # the configured model
     best, study = tune_pipeline(classification_pipeline(), data["X_dev"], data["y_dev"], folds,
                                 scoring["accuracy"], space, n_trials=2, random_state=0)
     assert len(study.trials) == 2 and set(study.best_params) == set(space)

@@ -609,19 +609,26 @@ classification:
     numeric_transform: log1p
     exclude_features: [document_series, shipping_cost, invoice_count_current_purchase]
     # nb06 13: modest paired accuracy gains in both reference classifiers (historical protocol).
-    extra_numeric_features: [active_windows]
-  # data-preprocessing nb05 3 (2026-12-08, target + minmax + log1p): accuracy 0.7195, 0.0119 ahead of the
-  # random forest (3/5 folds, 1 tie); C = 1 is min-max's best C (nb05 2).
-  # Choose one type below; params overrides ONLY the selected type's defaults.
-  # The two blend types use the shared recipe for each component.
-  # Working reference until the new protocol selects a winner.
-  model: {type: logistic_regression, params: {max_iter: 2000, C: 0.0128, random_state: 42}}
+    # Calendar (decision 2026-12-12, docs/review_20261212.md section 7): the 7 purchase-date parts,
+    # known at purchase time. With the oblique RF: mean nested F1 0.7524 over 4 seeds vs 0.7481
+    # without (better for every seed); exploratory, corrected p > 0.05.
+    extra_numeric_features: [active_windows, purchase_month, purchase_weekday, purchase_quarter,
+                             purchase_month_sin, purchase_month_cos, purchase_month_end,
+                             purchase_holiday_season]
+  # Final classifier (decision 2026-12-12; python -m classification.calendar_study):
+  # oblique random forest + calendar, seed 42 (fixed beforehand, not picked), fixed threshold 0.5.
+  # Nested F1 (5 temporal folds, development only): 0.7524 mean of seeds 42/1/2/3 (0.7492-0.7554;
+  # seed 42 0.7554) vs LR 0.7429, LR + calendar 0.7511, oblique RF 0.7481. Rule: mean temporal-CV F1,
+  # consistency over folds, size of the gain, simplicity; the corrected p (0.16-0.51 vs LR) is reported
+  # as supporting evidence, not required. The comparison was motivated by results already seen
+  # (exploratory). Hyperparameters: Optuna (ROC-AUC) on the development rows, as for every model.
+  # Choose one type below; params overrides ONLY the selected type's defaults (model_defaults).
+  model: {type: oblique_random_forest, params: {}}
   experiment_protocol: projection_v2_nested_f1
   threshold: 0.5                     # the decision threshold of predict() and the Kaggle file
-  # fixed 0.5: a learned threshold does not raise F1 in the nested comparison
-  # (docs/experiments/threshold_policies: mean F1 0.7401 fixed 0.5 vs 0.7395 recent 18 months,
-  # p = 0.96, 2/5 folds better; 0.7389 all OOF rows), so the simpler rule stays. Rerun it after
-  # changing the recipe or model.
+  # fixed 0.5: a threshold learned on inner validation rows lowers F1 for every model on the adopted
+  # recipe (docs/experiments/model_comparison_20261212; oblique RF + calendar: 0.7524 fixed vs 0.7438
+  # recent 18 months and 0.7442 all inner OOF rows, mean of 4 seeds).
   threshold_policy: {mode: fixed}
   # modes: fixed (use `threshold`) | recent_oof (F1-best threshold on the last `months` of
   # out-of-fold rows) | oof (F1-best threshold on every out-of-fold row).

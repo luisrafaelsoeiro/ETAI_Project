@@ -6,6 +6,10 @@ classification.preprocessing: target + minmax + log1p), development set only.
                                               [--out docs/experiments/model_comparison_20261212]
     python -m classification.model_comparison --summarize [--out ...]
 
+Recipe: config.yaml's classification recipe without the calendar columns (they were adopted after this
+comparison, see classification.calendar_study); --with-calendar keeps them, --seed changes the
+random_state of the randomised models.
+
 Protocol (the notebook 07 protocol, unchanged): the same 5 expanding temporal folds with a
 90-day gap on the development rows; the locked historical holdout is never read. In every
 outer fold, Optuna tunes ROC-AUC on inner temporal folds of the fold's training rows
@@ -51,9 +55,29 @@ SIMPLICITY = ['logistic_regression', 'oblique_tree', 'svm', 'random_forest', 'ex
 DEFAULT_OUT = Path('docs/experiments/model_comparison_20261212')
 
 
-def load(config_path):
+# The 7 purchase-date parts adopted with the final model on 2026-12-12 (classification.calendar_study).
+# This comparison ran before that decision, so by default it removes them again (--with-calendar keeps them).
+CALENDAR = ['purchase_month', 'purchase_weekday', 'purchase_quarter', 'purchase_month_sin',
+            'purchase_month_cos', 'purchase_month_end', 'purchase_holiday_season']
+
+
+def variant(config, calendar, seed=None):
+    """A copy of config with or without the calendar columns and, optionally, another
+    random_state for the randomised models (the tuning seed is unchanged)."""
+    config = deepcopy(config)
+    recipe = config['classification'].setdefault('preprocessing', {})
+    extra = [c for c in recipe.get('extra_numeric_features', []) if c not in CALENDAR]
+    recipe['extra_numeric_features'] = extra + (CALENDAR if calendar else [])
+    if seed is not None:
+        for params in config['classification']['model_defaults'].values():
+            if isinstance(params, dict) and 'random_state' in params:
+                params['random_state'] = seed
+    return config
+
+
+def load(config_path, calendar=False, seed=None):
     with open(config_path, encoding='utf-8') as file:
-        config = yaml.safe_load(file)
+        config = variant(yaml.safe_load(file), calendar, seed)
     assert not config['test_set']['evaluate'] and not config['test_set']['refit_on_all_rows'], \
         'Development only: keep test_set.evaluate and refit_on_all_rows false'
     data = prepare_task_data(config, 'classification')
@@ -170,6 +194,8 @@ def main():
     parser.add_argument('--out', type=Path, default=DEFAULT_OUT)
     parser.add_argument('--models', nargs='*', default=MODELS)
     parser.add_argument('--summarize', action='store_true')
+    parser.add_argument('--with-calendar', action='store_true', help='keep the calendar columns (default: the recipe of this comparison, without them)')
+    parser.add_argument('--seed', type=int, help='random_state of the randomised models (default: config, 42)')
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     if args.summarize:
@@ -180,7 +206,7 @@ def main():
         print(table.round(4).to_string(index=False))
         print(json.dumps({k: {'chosen': v['chosen'], 'highest_mean': v['highest_mean']} for k, v in decisions.items()}, indent=2))
         return
-    config, data, dates, folds, date, gap = load(args.config)
+    config, data, dates, folds, date, gap = load(args.config, args.with_calendar, args.seed)
     task = config['classification']
     settings = {'recipe': task['preprocessing'], 'tuning': {k: task['tuning'][k] for k in
                 ('enabled', 'metric', 'nested_n_trials', 'inner_splits', 'min_inner_train_rows', 'random_state')},
