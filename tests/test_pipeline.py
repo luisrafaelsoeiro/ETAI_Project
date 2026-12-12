@@ -1108,14 +1108,16 @@ def test_active_windows_counts_disjoint_periods_and_preserves_missingness():
         np.testing.assert_allclose(single["active_windows"], result.loc[[index], "active_windows"], equal_nan=True)
 
 
-def test_active_windows_is_common_to_both_tasks():
-    for task in TASKS:
-        prepared = task_data(task)
-        recipe = prepared["preprocessing_config"]
-        assert recipe["numeric_features"].count("active_windows") == 1
-        for split in ("X_dev", "X_kaggle"):
-            values = prepared[split]["active_windows"].dropna()
-            assert values.between(0, 4).all() and (values % 1 == 0).all()
+def test_active_windows_is_used_by_classification_only():
+    # Decision 2026-12-10 (branch integration): classification keeps active_windows (nb06 13); the
+    # regression keeps the purchase-time recipe its HGB + rule blend was validated on, without it.
+    prepared = task_data("classification")
+    assert prepared["preprocessing_config"]["numeric_features"].count("active_windows") == 1
+    for split in ("X_dev", "X_kaggle"):
+        values = prepared[split]["active_windows"].dropna()
+        assert values.between(0, 4).all() and (values % 1 == 0).all()
+    regression = task_data("regression")["preprocessing_config"]
+    assert "active_windows" not in regression["numeric_features"]
     # History may recover gaps/categories, but not the counts defining active_windows.
     data = task_data("classification")
     history = classification_pipeline().named_steps["history"]
