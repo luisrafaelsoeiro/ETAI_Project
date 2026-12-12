@@ -626,9 +626,11 @@ classification:
   model: {type: oblique_random_forest, params: {}}
   experiment_protocol: projection_v2_nested_f1
   threshold: 0.5                     # the decision threshold of predict() and the Kaggle file
-  # fixed 0.5: a threshold learned on inner validation rows lowers F1 for every model on the adopted
-  # recipe (docs/experiments/model_comparison_20261212; oblique RF + calendar: 0.7524 fixed vs 0.7438
-  # recent 18 months and 0.7442 all inner OOF rows, mean of 4 seeds).
+  # fixed 0.5: a threshold learned on inner validation rows lowers F1 for 7 of the 9 models on the
+  # adopted recipe (docs/experiments/model_comparison_20261212). The exceptions gain little and only
+  # with all inner OOF rows: SVM +0.0029, oblique tree +0.0010 (with the last 18 months both lose).
+  # For the final oblique RF + calendar it lowers F1: 0.7524 fixed vs 0.7438 recent 18 months and
+  # 0.7442 all inner OOF rows (mean of 4 seeds).
   threshold_policy: {mode: fixed}
   # modes: fixed (use `threshold`) | recent_oof (F1-best threshold on the last `months` of
   # out-of-fold rows) | oof (F1-best threshold on every out-of-fold row).
