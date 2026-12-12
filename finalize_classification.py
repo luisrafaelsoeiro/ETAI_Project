@@ -30,9 +30,7 @@ from classification import model as cm
 from classification.explainability import check_oof
 from classification.selection import choose_threshold, score_predictions, threshold_window
 from src.evaluate import temporal_folds
-from src.pipeline import (prepare_task_data, save_pipeline, load_pipeline,
-                          predict_new_records)
-from src.results import save_predictions
+from src.pipeline import prepare_task_data, load_pipeline
 
 FROZEN_PROTOCOL = 'projection_v2_frozen_deployment'
 
@@ -180,23 +178,14 @@ def main():
     pd.DataFrame([row]).to_csv(out/'locked_test_metrics.csv', index=False)
     final_comparison(comparison, metrics, threshold, counts[1], selected).to_csv(out/'final_comparison.csv', index=False)
     print(pd.DataFrame([row]).to_string(index=False), flush=True)
-    # Do NOT use metrics to make further decisions. The following fit uses the
-    # identical unfitted template, on development + locked rows, not gap rows.
-    final = clone(pipe).fit(pd.concat([X,data['X_test']]), pd.concat([y,data['y_test']]))
-    model_path = save_pipeline(final, out/'classification_pipeline.joblib')
-    loaded = load_pipeline(model_path)
-    predictions = loaded.predict(data['X_kaggle'])
-    np.testing.assert_array_equal(predictions, final.predict(data['X_kaggle']))
-    np.testing.assert_array_equal(predictions[:1], predict_new_records(data['kaggle_raw'].head(1), frozen, 'classification', loaded, data['clientes']))
-    submission = out/'submission.csv'
-    saved = save_predictions(submission, data['extras_kaggle'][cfg['id_column']], predictions,
-                             cfg['submission_id_column'], task['target'], cfg['sample_submission_path'])
+    # Do NOT use metrics to make further decisions. No delivery model or Kaggle file is made
+    # here: the delivered model is the one `python main.py --refit-on-all-rows` saves in models/
+    # (read by predict.py), so the project has a single delivery model.
     # Preserve the frozen config byte-for-byte, including both false holdout flags.
     copy2(frozen_path, out/'config_classification_final.yaml')
     manifest = {'source_run':run.name,'model':selected,'frozen_params':params,'threshold':threshold,
-                'development_n':counts[0],'locked_test_n':counts[1], 'final_fit_n':sum(counts[:2]),
-                'kaggle_n':counts[2], 'predicted_returners':int(saved[task['target']].sum()),
-                'frozen_config_sha256':digest,'submission_sha256':hashlib.sha256(submission.read_bytes()).hexdigest()}
+                'development_n':counts[0],'locked_test_n':counts[1],
+                'frozen_config_sha256':digest}
     (out/'manifest.json').write_text(json.dumps(manifest,indent=2),encoding='utf-8')
     report = '# Final classification — frozen deployment\n\n' + (
         f'Source: `{run.name}`. {selected}, parameters {params!r}, threshold={threshold!r}. '
@@ -204,11 +193,11 @@ def main():
         '| Evaluation | F1 | Precision | Recall | ROC-AUC | Brier | Always-returns F1 |\n|---|---:|---:|---:|---:|---:|---:|\n')
     for title, m in [('Development (nested mean)',comparison.loc[selected]),('Locked test (frozen model)',metrics)]:
         report += '| '+title+' | '+' | '.join(f'{m[k]:.4f}' for k in ['f1','precision','recall','roc_auc','brier','floor'])+' |\n'
-    report += f'\nFinal fit: {manifest["final_fit_n"]} eligible labelled rows (embargoed rows excluded). Kaggle: {len(saved)} binary predictions, sample IDs and order checked; {manifest["predicted_returners"]} predicted returners. No Kaggle score is available from the local run.\n'
+    report += '\nHistorical-holdout report only. The delivered model and Kaggle file come from `python main.py --refit-on-all-rows` and `predict.py`.\n'
     (out/'final_report.md').write_text(report,encoding='utf-8')
     doc = Path('docs/experiments/final_classification.md'); doc.parent.mkdir(parents=True,exist_ok=True)
     doc.write_text(report,encoding='utf-8')
-    print(f'Final Kaggle file: {submission}\nSaved model: {model_path}\nReport: {doc}')
+    print(f'Report: {doc}')
 
 
 if __name__ == '__main__':

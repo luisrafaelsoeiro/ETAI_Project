@@ -106,13 +106,14 @@ class FinalizationTests(unittest.TestCase):
                 pd.DataFrame({'validation_f1':[.74]},index=pd.Index([1],name='fold')).to_csv(run/f'{SELECTED}_fold_scores.csv')
                 oof.to_csv(run/f'{SELECTED}_oof.csv',index=False); save_pipeline(fold,run/'selected_fold_1.joblib')
                 pd.DataFrame({'ID':[10,11,12],'repeat_purchase_90d':[0,0,0]}).to_csv('sample.csv',index=False)
-                with patch.object(fc,'prepare_task_data',return_value=data), patch.object(fc,'temporal_folds',return_value=folds), patch.object(fc.cm,'build_configured_pipeline',return_value=pipe), patch.object(fc,'predict_new_records',side_effect=lambda raw,cfg,task,model,customers:model.predict(raw)):
+                with patch.object(fc,'prepare_task_data',return_value=data), patch.object(fc,'temporal_folds',return_value=folds), patch.object(fc.cm,'build_configured_pipeline',return_value=pipe):
                     with patch.object(sys,'argv',['finalize_classification.py','--run-dir',str(run),'--check-only']): fc.main()
                     out=run/'final_deployment'; self.assertFalse(out.exists())
                     with patch.object(sys,'argv',['finalize_classification.py','--run-dir',str(run)]):
                         fc.main()
                         with self.assertRaises(FileExistsError): fc.main()
-                    self.assertEqual(pd.read_csv(out/'submission.csv').ID.tolist(),[10,11,12])
+                    self.assertFalse((out/'submission.csv').exists() or (out/'classification_pipeline.joblib').exists(),
+                                     'the finalisation makes no second delivery model or Kaggle file')
                     self.assertEqual(len(pd.read_csv(out/'locked_test_metrics.csv')),1)
                     self.assertEqual((out/'config_classification_final.yaml').read_bytes(),(run/'frozen_config.yaml').read_bytes())
                     self.assertTrue((out/'manifest.json').exists())
