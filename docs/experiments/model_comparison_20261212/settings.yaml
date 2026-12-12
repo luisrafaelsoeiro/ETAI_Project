@@ -1,0 +1,82 @@
+recipe:
+  encoder: target
+  scaler: minmax
+  numeric_transform: log1p
+  exclude_features:
+  - document_series
+  - shipping_cost
+  - invoice_count_current_purchase
+  extra_numeric_features:
+  - active_windows
+tuning:
+  enabled: true
+  metric: roc_auc
+  nested_n_trials: 20
+  inner_splits: 3
+  min_inner_train_rows: 200
+  random_state: 42
+threshold_policies:
+  fixed_0.5:
+    mode: fixed
+    threshold: 0.5
+  recent_oof_18m:
+    mode: recent_oof
+    months: 18
+  all_oof:
+    mode: oof
+models:
+- logistic_regression
+- svm
+- oblique_tree
+- random_forest
+- extra_trees
+- hist_gradient_boosting
+- xgboost
+- oblique_random_forest
+- blend_lr_svm_et
+simplicity_order:
+- logistic_regression
+- oblique_tree
+- svm
+- random_forest
+- extra_trees
+- hist_gradient_boosting
+- xgboost
+- oblique_random_forest
+- blend_lr_svm_et
+development_rows: 5024
+folds:
+- fold: 1
+  train_n: 750
+  validation_n: 838
+  train_end: '2016-12-25'
+  validation_start: '2017-03-26'
+  validation_end: '2018-05-19'
+- fold: 2
+  train_n: 1516
+  validation_n: 837
+  train_end: '2018-02-23'
+  validation_start: '2018-05-25'
+  validation_end: '2019-08-24'
+- fold: 3
+  train_n: 2347
+  validation_n: 837
+  train_end: '2019-05-25'
+  validation_start: '2019-08-26'
+  validation_end: '2020-11-14'
+- fold: 4
+  train_n: 3185
+  validation_n: 837
+  train_end: '2020-08-02'
+  validation_start: '2020-11-15'
+  validation_end: '2021-11-30'
+- fold: 5
+  train_n: 3936
+  validation_n: 837
+  train_end: '2021-08-31'
+  validation_start: '2021-11-30'
+  validation_end: '2023-03-18'
+gap_days: 90
+n_features: 24
+python: 3.11.2
+sklearn: 1.7.2
