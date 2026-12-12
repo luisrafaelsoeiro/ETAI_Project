@@ -103,9 +103,11 @@ class SkewLog1p(TransformerMixin, BaseEstimator):
     def transform(self, X):
         check_is_fitted(self, "positions_")
         result = np.asarray(X, dtype=float).copy()
-        if np.any(result[:, self.positions_] < 0):
-            raise ValueError("log1p experiment expects non-negative values in selected columns.")
-        result[:, self.positions_] = np.log1p(result[:, self.positions_])
+        # The columns were chosen because they are non-negative on the training rows. A row that
+        # breaks this (an inconsistent new record, or the impossible rows permutation importance
+        # builds by shuffling one count against the others) is floored at 0 instead of stopping
+        # predict.py or the explanations; training rows are never changed by the floor.
+        result[:, self.positions_] = np.log1p(np.maximum(result[:, self.positions_], 0))
         return result
 
     def get_feature_names_out(self, input_features=None):

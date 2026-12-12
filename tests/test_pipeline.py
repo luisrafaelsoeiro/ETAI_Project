@@ -210,6 +210,8 @@ def test_numeric_transforms_can_be_limited_to_target_columns():
     assert log.columns_ == ["net_total"]
     out = log.transform(X)
     assert np.allclose(out[:, 0], np.log1p(X[:, 0])) and np.array_equal(out[:, 1], X[:, 1])
+    negative = log.transform(np.array([[-5., 10.]]))
+    assert negative[0, 0] == 0 and negative[0, 1] == 10, "a negative new value is floored, not an error"
     clip = Winsorizer(columns, .25, .75, targets=["net_total"]).fit(X)
     out = clip.transform(X)
     assert out[:, 0].max() == np.quantile(X[:, 0], .75), "target column is clipped"
