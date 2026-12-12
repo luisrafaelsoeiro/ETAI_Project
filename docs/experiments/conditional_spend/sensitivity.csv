@@ -1,0 +1,5 @@
+model,reference,customers,min_delta,max_delta,wins
+replace_season_pool,rule,234,-94.33390475935894,-76.68086691685812,234
+replace_season_pool,blend,234,-30.560170098072057,-10.151560446456234,234
+average_season_pool,rule,234,-90.22379181745082,-78.06923525119832,234
+average_season_pool,blend,234,-30.644320020260647,6.113109061704381,233
