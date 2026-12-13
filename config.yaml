@@ -635,7 +635,7 @@ classification:
   # Final classifier (decision 2026-12-12; python -m classification.calendar_study):
   # oblique random forest + calendar, seed 42 (fixed beforehand, not picked), fixed threshold 0.5.
   # Nested F1 (5 temporal folds, development only): 0.7524 mean of seeds 42/1/2/3 (0.7492-0.7554;
-  # seed 42 0.7554) vs LR 0.7429, LR + calendar 0.7511, oblique RF 0.7481. Rule: mean temporal-CV F1,
+  # seed 42 0.7554; with diagnostics.gap_bounds, added later: 0.7528, seed 42 0.7572) vs LR 0.7429, LR + calendar 0.7511, oblique RF 0.7481. Rule: mean temporal-CV F1,
   # consistency over folds, size of the gain, simplicity; the corrected p (0.16-0.51 vs LR) is reported
   # as supporting evidence, not required. The comparison was motivated by results already seen
   # (exploratory). Hyperparameters: Optuna (ROC-AUC) on the development rows, as for every model.

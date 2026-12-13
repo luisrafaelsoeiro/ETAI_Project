@@ -8,7 +8,7 @@ final model choice: target encoding, MinMax, `log1p`, `active_windows`, **no cal
 regression, nested Optuna (ROC-AUC, 20 trials per outer fold, 3 inner temporal folds, at least 200 rows), threshold
 fixed at 0.5, 5 expanding temporal folds with a 90-day gap. Each variant changes only the feature lists. p-values:
 Nadeau–Bengio corrected paired test (`corrected_pvalue`) against the baseline on the same folds; Holm over the 19
-variants. The baseline (0.7429) equals the logistic regression of the algorithm comparison and Codex's arm A.
+variants. The baseline (0.7429) equals the logistic regression of the algorithm comparison and arm A of the separate ensemble study.
 
 The ablation first ran on an isolated clone of `origin/main` (00039de) with the signed `log1p` as a local patch;
 the repository now has that `SkewLog1p` fix, and the module re-runs the variants unchanged (checked: baseline,
