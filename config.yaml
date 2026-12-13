@@ -600,7 +600,7 @@ classification:
   metrics: [accuracy, f1, roc_auc, precision, recall, balanced_accuracy, average_precision, brier, log_loss]
   # F1 is the Kaggle metric (confirmed). The accuracy-based records in README / notebooks 03-06
   # predate this switch: their recipe choices are re-checked on F1 before the final model.
-  selection_metric: f1                # primary development-set metric; every comparison and the tuning use it
+  selection_metric: f1                # compare classifiers by F1. Inner tuning uses tuning.metric (ROC-AUC).
   # scaling-sensitive model used to compare encoder x scaler pairs (trees ignore scaling)
   comparison_model: {type: logistic_regression, params: {max_iter: 2000}}
   candidate_models:

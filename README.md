@@ -65,6 +65,8 @@ python tests/test_finalization.py           # frozen config and single-evaluatio
 python tests/test_automated_explainability.py  # original fold models and automatic XAI
 python tests/test_invariance.py              # leakage: future rows and other test rows change no prediction
 python tests/test_gap_bounds.py              # limits for the last purchase gap: maths, edge cases, folds
+python -m unittest discover -s tests -p test_history_recovery.py  # optional purchase history study
+python -m experiments.recovery_summary  # check the archived development folds without fitting models
 python -m unittest tests.test_explain       # permutation importance, SHAP, LIME on a small pipeline
 python -m classification.threshold_experiment  # fixed vs learned threshold, nested (development only)
 ```
