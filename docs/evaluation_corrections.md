@@ -196,7 +196,7 @@ Branch: `data-preprocessing` (starting commit `46ff276`). F1 on the repurchase c
 
 ## One decision rule
 
-§3 above made every comparison descriptive. Notebook 03 (2026-12-08) then adopted the corrected resampled t-test, and the classification branch's notebook 07 used a one-SE rule with a naive SE. The project now uses one rule: an option is adopted only with a real gain, better on average **and** a Nadeau–Bengio corrected p < 0.05 on the same folds; otherwise the simpler or current option stays. `src/evaluate.py → corrected_ttest` implements it on top of `paired_comparison` (whose descriptive summaries are unchanged); the classification branch applies the same formula to model selection.
+§3 above made every comparison descriptive. Notebook 03 (2026-12-08) then adopted the corrected resampled t-test, and the classification branch's notebook 07 used a one-SE rule with a naive SE. The project then used one rule: an option was adopted only with a real gain, better on average **and** a Nadeau–Bengio corrected p < 0.05 on the same folds; otherwise the simpler or current option stayed (the final rule, 13 December, weighs the p-value with the mean, consistency, gain size and simplicity: §9 below). `src/evaluate.py → corrected_ttest` implements it on top of `paired_comparison` (whose descriptive summaries are unchanged); the classification branch applies the same formula to model selection.
 
 ## Code notebook 03 imports
 
@@ -214,14 +214,19 @@ Branch: `classification-modelling` (starting commit `3058de1`). F1 on the repurc
 
 ## 9. One decision rule for every comparison
 
-Three rules were in use: descriptive fold-by-fold screens (§3 above), notebook 07's one-SE rule with a naive SE (std/√k, which ignores that expanding folds share training rows), and, on the preprocessing branch, notebook 03's corrected t-test. The project now uses one rule everywhere:
+**Final rule (13 December 2026; supersedes the rule quoted below).** On the same temporal folds, a decision weighs together: the mean of the main metric in temporal validation (F1 for classification, RMSE for regression); consistency across folds (the most recent included) and across seeds; the practical size of the gain; the statistical evidence, with the Nadeau–Bengio corrected paired t-test as a complementary measure; and simplicity versus added complexity. For cleaning rules, mathematical coherence with the column definitions and the quality of the reconstruction of known values also count. The p-value is not a universal cut-off: with 5 folds the corrected test rarely reaches p < 0.05, and p > 0.05 is not proof of equality.
+
+**How the rule evolved.** Until 8 December comparisons were descriptive (§3). From 9 to 11 December the project used the stricter rule quoted below (better mean **and** corrected p < 0.05, otherwise the simpler option), which decided the preprocessing comparisons of notebooks 03–06 and the threshold study (§10). On 12 December the final models were chosen with the weighed rule above (README, *Validation*), because no comparison of 5 folds could pass p < 0.05 and the strict rule would always keep the simplest option. The earlier decisions are kept in their context; under the final rule they do not change, because none of them showed a gain that was large and consistent but missed p < 0.05. `classification.selection.select_model` implements the strict rule and is kept to reproduce those experiments (`python -m classification.model_comparison --summarize`).
+
+**The strict rule (9–11 December, historical).** Three rules were in use: descriptive fold-by-fold screens (§3 above), notebook 07's one-SE rule with a naive SE (std/√k, which ignores that expanding folds share training rows), and, on the preprocessing branch, notebook 03's corrected t-test. The project now uses one rule everywhere:
 
 > An option replaces the current / simpler one only with a **real gain**: better on average **and** a Nadeau–Bengio corrected resampled t-test p < 0.05 on the same folds (variance × (1/k + n_validation/n_train)). Otherwise the simpler option stays. A p-value above 0.05 is not proof that the options are equal.
 
 - Model selection: `classification.selection.select_model` walks the predeclared simplicity order and returns the first candidate that no other candidate beats in that way. It replaces `select_one_se` for new runs (kept only to reproduce the recorded 7 December run).
 - Preprocessing changes: `src/evaluate.py → corrected_ttest` on the preprocessing branch (notebook 03), same formula.
-- The 7 December choice does not change: logistic regression had the highest mean F1, so no candidate could beat it; the smallest corrected p versus it was 0.21 (oblique tree, notebook 07 §4 table).
+- The 7 December choice does not change: logistic regression had the highest mean F1, so no candidate could beat it; the smallest corrected p versus it was 0.21 (oblique tree, §4 table of the archived 7 December notebook 07).
 - The correction is still approximate for expanding temporal folds; p-values remain evidence, not proof.
+- Superseded on 12–13 December by the final rule at the top of this section.
 
 ## 10. The decision threshold
 

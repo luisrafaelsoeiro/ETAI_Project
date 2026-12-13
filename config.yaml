@@ -1,7 +1,9 @@
 # Every rule and choice of the pipeline
-# Decision rule since 2026-12-09, for every comparison: an option is adopted only with a real gain
-# (better mean AND Nadeau-Bengio corrected p < 0.05 on the same folds), otherwise the simpler one
-# stays (docs/evaluation_corrections.md §9).
+# Decision rule (final, 13 December 2026; docs/evaluation_corrections.md §9): on the same temporal folds, weigh
+# together the mean of the main metric, consistency across folds and seeds, the practical size of the gain, the
+# Nadeau-Bengio corrected paired t-test (supporting evidence, not a pass/fail cut-off) and the added complexity.
+# Cleaning rules also need mathematical coherence and good reconstruction of known values. Decisions taken
+# 2026-12-09 to 12-11 used the stricter "better mean AND p < 0.05" rule; they are kept in their context.
 
 # DATA
 data:

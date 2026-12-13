@@ -9,7 +9,7 @@ Status on 2026-12-09. The classification branch integrated `data-preprocessing` 
 - [x] **Re-run notebook 07 end to end** under the F1 protocol (2026-12-07 run): logistic regression selected (nested F1 0.7392), no balanced class weights.
 - [x] **Chosen model in `config.yaml`**: logistic regression, `C` tuned by Optuna (ROC-AUC) inside every run; `C: 0.0128` is only the untuned starting point.
 - [x] **Classification threshold**: a nested comparison shows no F1 gain from a learned threshold, so it is a fixed 0.5 (`threshold_policy: {mode: fixed}`; [evidence](docs/experiments/threshold_policies/README.md)). Rerun it after the recipe decision.
-- [x] **One decision rule** for every comparison: corrected (Nadeau–Bengio) t-test, adopt only a real gain at p < 0.05 (`select_model`; [evaluation corrections §9](docs/evaluation_corrections.md)).
+- [x] **One decision rule** for every comparison: mean, consistency across folds and seeds, gain size, corrected (Nadeau–Bengio) t-test as complementary evidence, simplicity ([evaluation corrections §9](docs/evaluation_corrections.md); the strict p < 0.05 rule of 9–11 December is kept for those decisions).
 - [x] **Week 14 explanations** of the final model: `src/explain.py`, `explain` in `config.yaml`, called by `main.py` (results/explain_<run>/), README section.
 - [ ] After the recipe decision: rerun notebook 07's comparison with `select_model`, then `python main.py --task classification` and `python finalize_classification.py --run-dir <that run>`.
 - [ ] Confirm the **column exclusions** on the final model (nb07 §2.1 / nb06 §8–9.1): the 6 excluded columns and `is_first_purchase`.
@@ -51,7 +51,7 @@ Status on 2026-12-09. The classification branch integrated `data-preprocessing` 
 
 - [ ] Dashboard: build it on `data/dashboard/*.csv`.
 - [ ] Client interface for single new purchases (today `predict.py` takes a CSV).
-- [ ] Final report / presentation: drivers of return (nb07 §10) and of spend (nb08 §9), business value of the threshold (nb07 §7).
+- [ ] Final report / presentation: drivers of return (nb07 §6) and of spend (nb08 §4), business value of the threshold (nb07 §5; README, *What the predictions mean for the business*).
 
 ## 7. Time-dependent data (gaps found against `13_time_dependent_data.ipynb`)
 
