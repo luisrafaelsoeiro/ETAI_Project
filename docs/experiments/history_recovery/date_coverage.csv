@@ -1,0 +1,11 @@
+fold,part,annual,aligned
+1,train,535,528
+1,validation,718,263
+2,train,1188,1151
+2,validation,752,298
+3,train,1917,1848
+3,validation,743,276
+4,train,2676,2583
+4,validation,732,271
+5,train,3333,3150
+5,validation,741,301
