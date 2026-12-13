@@ -1,9 +1,6 @@
-# Every rule and choice of the pipeline
-# Decision rule (final, 13 December 2026; docs/evaluation_corrections.md §9): on the same temporal folds, weigh
-# together the mean of the main metric, consistency across folds and seeds, the practical size of the gain, the
-# Nadeau-Bengio corrected paired t-test (supporting evidence, not a pass/fail cut-off) and the added complexity.
-# Cleaning rules also need mathematical coherence and good reconstruction of known values. Decisions taken
-# 2026-12-09 to 12-11 used the stricter "better mean AND p < 0.05" rule; they are kept in their context.
+# Delivery settings. Shared preprocessing is overridden per task.
+# Model choice uses temporal performance, consistency, effect size and complexity.
+# See docs/evaluation_corrections.md (section 9) for the corrected test and earlier criteria.
 
 # DATA
 data:
@@ -442,10 +439,7 @@ cv:
   n_splits: 5
   gap_days: 90
 
-# walk-forward check of the retraining cadence (nb11 1, nb13 3): the most recent
-# `window_months` of the development set are predicted block by block, each block by a model
-# retrained on everything before it (minus the gap). 18 months = the span of test.csv, which
-# one model predicts (Kaggle: "trained once"); 1 / 3 / 6 = monthly, quarterly, half-yearly
+# Retraining cadence in months, evaluated in notebook 11 on its historical recipe.
 walk_forward:
   window_months: 18
   retrain_every_months: [1, 3, 6, 18]
@@ -513,10 +507,7 @@ preprocessing:
     # iterative only: > 1 trains that many pipelines, each on its own randomly drawn completed
     # dataset (sample_posterior), and averages their predictions (MICE; n_imputations times the cost)
     n_imputations: 1
-    # nb03 12 refreshed: classification KNN k=3 uniform improves 4 folds, ties 1.
-    # Regression KNN gains are tiny in the median-tuned forest sensitivity test.
-    # Retain median as the reference; carry promising variants into model comparisons.
-    # Rationale and evidence status: docs/preprocessing_decisions.md.
+    # Median is the numeric fallback. See notebook 03, sections 11–12, for KNN sensitivity.
     categorical_strategy: most_frequent
     # the numeric imputer learns these columns only from training rows meeting the condition:
     # on a first purchase their 0 is the structural "no history" (diagnostics.structural_fill),
@@ -568,12 +559,7 @@ preprocessing:
   # between imputation and scaling; log1p logs the non-negative columns whose training-fold
   # skewness is above 2 (heavy-tailed amounts, counts and gaps)
   numeric_transform: none             # none | log1p
-  # columns removed from the feature lists of BOTH tasks: no signal (mutual information below the
-  # shuffled-target noise floor, importance ~0; the exploration finds them dominated by one category).
-  # Putting them back makes the regression RMSE 0.2 lower, 1.4 higher and 1.2 higher, and the
-  # classification accuracy 0.0002 lower, unchanged and 0.0005 higher (nb06 9.1). Each task adds its
-  # own list in `<task>.preprocessing`.
-  # `drop_features` also removes the imputation settings that read a dropped column (none today)
+  # Remove these inputs for both tasks before applying the task exclusions (notebook 06).
   exclude_features: [global_discount_total, commercial_zone, warehouse]
   # optional feature-selection step between the recipe and the model, fitted inside the Pipeline on
   # the training rows of each fold only (nb06 9: no selector beats the fixed lists above, so none):
@@ -598,8 +584,7 @@ preprocessing:
 classification:
   target: repeat_purchase_90d
   metrics: [accuracy, f1, roc_auc, precision, recall, balanced_accuracy, average_precision, brier, log_loss]
-  # F1 is the Kaggle metric (confirmed). The accuracy-based records in README / notebooks 03-06
-  # predate this switch: their recipe choices are re-checked on F1 before the final model.
+  # F1 compares classifiers. Older screening experiments in notebooks 05–06 used accuracy.
   selection_metric: f1                # compare classifiers by F1. Inner tuning uses tuning.metric (ROC-AUC).
   # scaling-sensitive model used to compare encoder x scaler pairs (trees ignore scaling)
   comparison_model: {type: logistic_regression, params: {max_iter: 2000}}
@@ -608,48 +593,23 @@ classification:
     - {type: logistic_regression, params: {max_iter: 2000}}
     - {type: decision_tree, params: {max_depth: 5, random_state: 42}}
     - {type: random_forest, params: {n_estimators: 300, min_samples_leaf: 5, n_jobs: -1, random_state: 42}}
-  # nb05 2 (2026-12-08, encoder x scaler x numeric_transform): log1p on the skewed features
-  # raises accuracy for all 16 encoder x scaler pairs. Plain standard scaling let their extreme values
-  # set the scale (the consistency-rule check). target + minmax + log1p: 0.7195 vs 0.7117 for
-  # target + standard, better on 4/5 folds; minmax beats standard under log1p on 4/5 folds.
-  # nb03 4: retain median / most frequent as a reference, not a demonstrated optimum.
-  # The excluded columns retain the earlier feature list; reassess with shortlisted models.
-  # nb06 9.1: the 6 excluded columns (3 shared) take the model from 35 to 29 columns, accuracy +0.0024
-  # (3/5 folds, 1 tie; descriptive).
-  # `is_first_purchase` stays although it is exactly prior_purchase_count == 0: first purchases are a
-  # segment of their own (exploration 9.2) and a linear or distance-based model cannot build the flag
-  # from the count; to be confirmed on each final model before it is excluded
+  # Notebook 05 compares transforms. Notebook 06 covers exclusions and the first-purchase flag.
   preprocessing:
     encoder: target
     scaler: minmax
-    # Decision 2026-12-10 (branch integration): keep data-preprocessing's recipe (minmax + log1p,
-    # 2026-12-08). The classification branch's nested F1 0.7401, tuned C and threshold study were
-    # measured on target + robust without log1p: rerun them on this recipe before finalising.
+    # Signed log1p applies to selected skewed columns before MinMax scaling.
     numeric_transform: log1p
     exclude_features: [document_series, shipping_cost, invoice_count_current_purchase]
-    # nb06 13: modest paired accuracy gains in both reference classifiers (historical protocol).
-    # Calendar (decision 2026-12-12, docs/review_20261212.md section 7): the 7 purchase-date parts,
-    # known at purchase time. With the oblique RF: mean nested F1 0.7524 over 4 seeds vs 0.7481
-    # without (better for every seed); exploratory, corrected p > 0.05.
+    # Seven calendar terms and active_windows are available at purchase time (notebooks 06–07).
     extra_numeric_features: [active_windows, purchase_month, purchase_weekday, purchase_quarter,
                              purchase_month_sin, purchase_month_cos, purchase_month_end,
                              purchase_holiday_season]
-  # Final classifier (decision 2026-12-12; python -m classification.calendar_study):
-  # oblique random forest + calendar, seed 42 (fixed beforehand, not picked), fixed threshold 0.5.
-  # Nested F1 (5 temporal folds, development only): 0.7524 mean of seeds 42/1/2/3 (0.7492-0.7554;
-  # seed 42 0.7554; with diagnostics.gap_bounds, added later: 0.7528, seed 42 0.7572) vs LR 0.7429, LR + calendar 0.7511, oblique RF 0.7481. Rule: mean temporal-CV F1,
-  # consistency over folds, size of the gain, simplicity; the corrected p (0.16-0.51 vs LR) is reported
-  # as supporting evidence, not required. The comparison was motivated by results already seen
-  # (exploratory). Hyperparameters: Optuna (ROC-AUC) on the development rows, as for every model.
-  # Choose one type below; params overrides ONLY the selected type's defaults (model_defaults).
+  # Notebook 07 compares the calendar variants across four seeds. Use seed 42 for delivery.
+  # params overrides the selected model_defaults only.
   model: {type: oblique_random_forest, params: {}}
   experiment_protocol: projection_v2_nested_f1
   threshold: 0.5                     # the decision threshold of predict() and the Kaggle file
-  # fixed 0.5: a threshold learned on inner validation rows lowers F1 for 7 of the 9 models on the
-  # adopted recipe (docs/experiments/model_comparison_20261212). The exceptions gain little and only
-  # with all inner OOF rows: SVM +0.0029, oblique tree +0.0010 (with the last 18 months both lose).
-  # For the final oblique RF + calendar it lowers F1: 0.7524 fixed vs 0.7438 recent 18 months and
-  # 0.7442 all inner OOF rows (mean of 4 seeds).
+  # Fixed 0.5 beat both learned policies in the calendar study (notebook 07).
   threshold_policy: {mode: fixed}
   # modes: fixed (use `threshold`) | recent_oof (F1-best threshold on the last `months` of
   # out-of-fold rows) | oof (F1-best threshold on every out-of-fold row).
@@ -784,10 +744,7 @@ regression:
     - {type: ridge, params: {alpha: 1.0}}
     - {type: decision_tree, params: {max_depth: 5, random_state: 42}}
     - {type: random_forest, params: {n_estimators: 300, min_samples_leaf: 5, n_jobs: -1, random_state: 42}}
-  # nb05 2 (2026-12-08): target + minmax + log1p has the lowest Ridge RMSE in the 32-recipe grid
-  # (2000.11 vs 2025.67 euros without log1p, better on 3/5 folds; log1p lowers the mean RMSE for 15/16
-  # pairs). This supports the linear-model reference; the forest splits on the order of values, so
-  # log1p barely changes it.
+  # Use original amounts for the blend. The Ridge transform comparison is in notebook 05.
   preprocessing:
     encoder: target
     scaler: minmax
@@ -796,42 +753,17 @@ regression:
     extra_categorical_features: []
     exclude_features: [cost, customer_since_before_records]
     anomaly: {method: none}
-    # Decision 2026-12-10 (branch integration): regression-modelling's purchase-time recipe above, without
-    # log1p -- the recipe the HGB + rule-blend model was validated on. The data-preprocessing recipe
-    # (2026-12-08, log1p + geography + completeness + active_windows) is kept below as an alternative to
-    # re-test; it uses mutable geography/completeness from a later customer snapshot.
-    # numeric_transform: log1p
-    # # Features retained from earlier nb06 comparisons; full ablations await rerun.
-    # # nb02 12: + profile completeness and "customer before the records"
-    # extra_numeric_features: [purchase_month, purchase_weekday, years_as_customer, profile_completeness,
-    #                          customer_since_before_records, active_windows]
-    # extra_categorical_features: [country_or_region, commercial_region, island, municipality]
-    # # Provisional exclusions from nb06; current model-specific benefit is not established.
-    # # nb06 9.1: the 6 excluded columns (3 shared) take the model from 44 to 38 columns, RMSE 5.2 lower
-    # # (4/5 folds; descriptive). `line_item_count`, `profile_completeness`, `purchase_weekday`,
-    # # `shipping_cost` and `has_gap_history` stay: dropping any of them as well makes the RMSE 0.4 to 2.1
-    # # higher. `has_gap_history` represents prior_purchase_count >= 2 explicitly.
-    # exclude_features: [cost, country_or_region, customer_since_before_records]
-    # Explicit "Missing" represents an unknown category. Refreshed nb03 4/15 comparisons
-    # support retaining this policy provisionally; they do not prove it optimal.
+    # Exclusions apply after additions. Only years_as_customer survives from the customer table.
+    # Notebook 08 assesses the purchase-time inputs and the Missing category.
     imputation:
       categorical_strategy: constant
       categorical_fill_value: Missing
-      # Count x historical mean is an estimate, not an identity for last-year spend.
-      # Retained as reference; nb03 12 finds no-formula a candidate (4/5 folds better).
-      # The full nb03 10 estimate search still awaits rerun with shortlisted models.
-      # Reconstruction of masked observed values alone does not establish predictive gain.
+      # Estimate annual spend from count and mean, with median fallback and row bounds.
       column_imputers:
         spend_365d: {strategy: formula, expression: "purchase_count_365d * prior_mean_purchase_value"}
-  # notebook 08 section 3 (2026-12-09): no model alone beats the business rule
-  # (purchase_count_365d x prior_mean_purchase_value / 4: RMSE 1953.46). Averaging squared-error
-  # boosting 50/50 with that rule gives RMSE 1890.67 (4/5 folds better, MAE 1211 vs 1278).
-  # Nested CV picks a rule weight of 0.65 in every fold for the same RMSE (1891), so 0.5 stays.
-  # Poisson, gamma, Tweedie and log1p (with or without Duan smearing) all had higher RMSE.
+  # Notebook 08 compares the business rule, boosting and their equal-weight average.
   # target_transform: none | log1p | log1p_smearing (Duan) -- errors are always in euros.
   # rule_blend (optional): prediction = (1 - weight) x model + weight x rule (regression/model.py).
-  # Earlier reference (data-preprocessing nb05 3, 2026-12-08): random forest RMSE 1939.1, 61.0 euros ahead of
-  # Ridge (4/5 folds); a log1p target is worse for every regressor (forest 2330.0, worse on 5/5 folds).
   model:
     type: hist_gradient_boosting
     params:
@@ -874,8 +806,7 @@ regression:
         model__colsample_bytree: {type: float, low: 0.5, high: 1.0}
 
 # ---------------------------------------------------------------------------------------------
-# 7. EXPLANATIONS of the final classifier (`src/explain.py`, notebook 14): main.py explains the
-#    pipeline refit on all development rows, after the scoreboard, into results/explain_<run>/
+# 7. FINAL CLASSIFIER EXPLANATIONS (src/explain.py, notebook 07 section 6)
 # ---------------------------------------------------------------------------------------------
 explain:
   enabled: true
@@ -890,7 +821,7 @@ explain:
   # probability (one likely and one unlikely repurchase)
   ids: []
   auto_quantiles: [0.9, 0.1]
-  # correlated columns also shuffled together (notebook 14, "correlated features"): one
+  # correlated columns also shuffled together (notebook 07, section 6): one
   # permutation importance for the set, next to the single-column ones
   groups:
     recent_purchase_counts: [purchase_count_30d, purchase_count_90d, purchase_count_180d, purchase_count_365d, active_windows]
