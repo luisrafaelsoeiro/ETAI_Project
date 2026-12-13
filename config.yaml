@@ -246,6 +246,23 @@ diagnostics:
     # rules then run again, so prior_mean_gap_days follows from it
     previous_purchase_gap: days_since_previous_purchase
 
+  # what the customer history can't recover (`fill_gaps_from_bounds`, run inside the same pipeline
+  # step, after the history): when days_since_previous_purchase AND prior_mean_gap_days are both
+  # still missing and prior_purchase_count >= 2, the days go to the middle of the limits the row's
+  # own counts imply (1 .. tenure - n + 1; a window with no purchase: > w days; a window with c
+  # purchases: <= w - c + 1 days, purchases on distinct days) and the mean gap follows from
+  # (tenure - days) / (n - 1). Checked on every row with both observed (6,206 of train + test.csv):
+  # the true value is always inside the limits, no two purchases share a day, a purchase exactly
+  # w days back counts in the w-day window, and the identity is exact. Rows with missing or
+  # crossing limits keep the fitted imputer below (median within row_bounds). nb03 section 16.
+  gap_bounds:
+    use: true
+    last_gap: days_since_previous_purchase
+    mean_gap: prior_mean_gap_days
+    tenure: customer_tenure_days
+    count: prior_purchase_count
+    windows: {30: purchase_count_30d, 90: purchase_count_90d, 180: purchase_count_180d, 365: purchase_count_365d}
+
   # purchase-time features (nb06 1, 8): only information known at the moment of the
   # purchase -- the date itself, and ratios of columns of the same row. All are computed so the
   # ablations of the notebook can be reproduced; a task uses one only when it lists it in

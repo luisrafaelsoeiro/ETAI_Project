@@ -269,6 +269,60 @@ def fill_from_customer_history(df: pd.DataFrame, history: pd.DataFrame, diagnost
     return out, report[report["values"] > 0].reset_index(drop=True)
 
 
+def gap_bounds(df: pd.DataFrame, rules: dict) -> tuple:
+    """
+    Limits on the days since the previous purchase that a row's own columns imply
+    (`diagnostics.gap_bounds`), for purchases with at least two earlier purchases. With n earlier
+    purchases on distinct days, T days of tenure and c_w earlier purchases in the last w days:
+      - lower = 1; a window with no purchase means the last one is older: lower >= w + 1;
+      - upper = T - n + 1 (the n purchases fit into T days); a window with c_w > 0 purchases
+        holds the last one at most w - c_w + 1 days back: upper <= w - c_w + 1.
+    A purchase exactly w days back counts in the w-day window. Returns (lower, upper) as float
+    arrays; NaN where an input is missing or n < 2.
+    """
+    days, tenure, count = rules["last_gap"], rules["tenure"], rules["count"]
+    n = df[count].to_numpy(float)
+    lower = np.ones(len(df))
+    upper = df[tenure].to_numpy(float) - n + 1
+    unknown = np.isnan(n) | np.isnan(upper) | (n < 2)
+    for window, column in rules["windows"].items():
+        c = df[column].to_numpy(float)
+        unknown |= np.isnan(c)
+        lower = np.where(c == 0, np.maximum(lower, int(window) + 1), lower)
+        upper = np.where(c > 0, np.minimum(upper, int(window) - c + 1), upper)
+    lower[unknown] = np.nan
+    upper[unknown] = np.nan
+    return lower, upper
+
+
+def fill_gaps_from_bounds(df: pd.DataFrame, rules: dict) -> tuple:
+    """
+    `diagnostics.gap_bounds`: when the days since the previous purchase AND the mean gap between
+    earlier purchases are both still missing (after the exact recoveries and the customer's
+    allowed history) and the row has >= 2 earlier purchases, the days are set to the middle of
+    the limits of `gap_bounds()`, floor((lower + upper) / 2), and the mean gap follows from the
+    identity mean = (tenure - days) / (n - 1). Rows whose limits are missing or inconsistent
+    (lower > upper) stay missing, for the fitted imputer. Observed values and first purchases
+    are never changed. Stateless: each row uses only its own columns, so the fill does not
+    depend on the batch, the fold or any later purchase. Returns (df, number of rows filled).
+    """
+    days, mean, tenure, count = rules["last_gap"], rules["mean_gap"], rules["tenure"], rules["count"]
+    needed = [days, mean, tenure, count, *rules["windows"].values()]
+    if not set(needed) <= set(df.columns):
+        return df, 0
+    out = df.copy()
+    lower, upper = gap_bounds(out, rules)
+    both_missing = (out[days].isna() & out[mean].isna()).to_numpy()
+    fill = both_missing & ~np.isnan(lower) & (lower <= upper)
+    if not fill.any():
+        return out, 0
+    estimate = np.floor((lower[fill] + upper[fill]) / 2)
+    n = out[count].to_numpy(float)[fill]
+    out.loc[fill, days] = estimate
+    out.loc[fill, mean] = (out[tenure].to_numpy(float)[fill] - estimate) / (n - 1)
+    return out, int(fill.sum())
+
+
 def clean_dataset(df: pd.DataFrame, diagnostics_config: dict):
     """
     Applies the diagnosis as stateless rules. Row-preserving -- same rows, same order --

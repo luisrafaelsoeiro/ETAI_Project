@@ -10,7 +10,7 @@ import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.utils.validation import check_is_fitted
 
-from src.cleaning import fill_from_customer_history, prepare_table
+from src.cleaning import fill_from_customer_history, fill_gaps_from_bounds, prepare_table
 from src.data import load_data
 
 HISTORY_POLICIES = ("frozen", "growing")
@@ -65,9 +65,14 @@ class CustomerHistoryFiller(TransformerMixin, BaseEstimator):
 
     def transform(self, X):
         check_is_fitted(self, "history_")
-        return fill_from_customer_history(
+        out = fill_from_customer_history(
             X, self.history_, self.config["diagnostics"], self.config["data"]["id_column"],
         )[0]
+        # what the history could not recover: the gap columns from the row's own window counts
+        bounds = self.config["diagnostics"].get("gap_bounds") or {}
+        if bounds.get("use", False):
+            out = fill_gaps_from_bounds(out, bounds)[0]
+        return out
 
     def get_feature_names_out(self, input_features=None):
         return self.feature_names_in_ if input_features is None else input_features
