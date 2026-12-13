@@ -1,5 +1,7 @@
 # Preprocessing reference
 
+> **Reference across several experiments.** Fields created during cleaning can be excluded later by a task. The [decision guide](README.md) lists the active choices for each model.
+
 Detailed record of every cleaning, validation and preprocessing decision, moved here from the main README.
 Each decision cites its evidence as `[notebook §section]` (e.g. `[01 §2.2]` = `notebooks/01_data_cleaning.ipynb`, section 2.2) and is stored as a rule in `config.yaml`.
 For the reasoning behind each choice and its evidence status, see the [decision register](preprocessing_decisions.md); for the 2026-11-15 protocol changes, see [evaluation corrections](evaluation_corrections.md).

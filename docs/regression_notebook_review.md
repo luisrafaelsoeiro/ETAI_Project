@@ -1,5 +1,7 @@
 # Regression notebook review
 
+> **Historical review.** For the selected blend and the holdout comparison, see [notebook 08](../notebooks/08_regression_modelling.ipynb).
+
 ## Follow-up — 2026-12-04
 
 Run `python -m regression.checks` for the business rule, Gamma loss, feature selector, target coverage by year and the classifier's development coverage. The [recorded outputs](experiments/regression_20261204/) use the same regression development folds as the comparison below.
