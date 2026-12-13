@@ -377,7 +377,7 @@ def explain_global(fitted, X, y, folds, explain_config: dict, preprocessing_conf
                    + "\n".join(f"  {name:<28s} {row['importance']:+.4f} ± {row['std']:.4f}   (columns: "
                                f"{', '.join(explain_config['groups'][name])})" for name, row in groups.iterrows())
                    + "\n")
-    return report + f"Plots and tables: {out_dir} (rankings.png: both rankings side by side)\n"
+    return report + f"Plots and tables: {os.path.relpath(out_dir)} (rankings.png: both rankings side by side)\n"
 
 
 def explain_rows(fitted, X, rows: pd.DataFrame, explain_config: dict, preprocessing_config: dict, out_dir) -> str:
@@ -438,4 +438,4 @@ def explain_rows(fitted, X, rows: pd.DataFrame, explain_config: dict, preprocess
                        f"{same}/{len(stability)} other seeds\n"
                        + "".join(f"    seed {s}: {', '.join(features)} (fidelity {score:.2f})\n"
                                  for s, features, score in stability))
-    return report + f"\nPlots: {out_dir} (person_<id>.png: SHAP and LIME side by side)\n"
+    return report + f"\nPlots: {os.path.relpath(out_dir)} (person_<id>.png: SHAP and LIME side by side)\n"
