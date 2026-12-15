@@ -148,3 +148,15 @@ To open it on another computer, point both sources at your copy of the repositor
 ```
 
 Shared data preparation, validation, tuning and persistence live in [src](src/). [Classification](classification/) and [regression](regression/) hold task-specific logic. [Tests](tests/) cover the pipeline and prediction interface. [Experiments](experiments/) and [supporting records](docs/README.md) preserve additional comparisons. Generated results and fitted models stay local.
+
+## References
+
+- Nadeau, C. & Bengio, Y. (2003). Inference for the generalization error. *Machine Learning*, 52(3), 239–281. (Corrected resampled t-test used to compare options on the same folds.)
+- Holm, S. (1979). A simple sequentially rejective multiple test procedure. *Scandinavian Journal of Statistics*, 6(2), 65–70. (Adjustment when several options are compared at once.)
+- Tomita, T. M. et al. (2020). Sparse projection oblique randomer forests. *Journal of Machine Learning Research*, 21(104), 1–39. (Idea behind the oblique random forest.)
+- Breunig, M. M., Kriegel, H.-P., Ng, R. T. & Sander, J. (2000). LOF: identifying density-based local outliers. *Proceedings of ACM SIGMOD*, 93–104.
+- Liu, F. T., Ting, K. M. & Zhou, Z.-H. (2008). Isolation forest. *Proceedings of IEEE ICDM*, 413–422.
+- Lundberg, S. M. & Lee, S.-I. (2017). A unified approach to interpreting model predictions. *Advances in Neural Information Processing Systems*, 30. (SHAP.)
+- Ribeiro, M. T., Singh, S. & Guestrin, C. (2016). "Why should I trust you?": explaining the predictions of any classifier. *Proceedings of ACM SIGKDD*, 1135–1144. (LIME.)
+- Akiba, T., Sano, S., Yanase, T., Ohta, T. & Koyama, M. (2019). Optuna: a next-generation hyperparameter optimization framework. *Proceedings of ACM SIGKDD*, 2623–2631.
+- Pedregosa, F. et al. (2011). Scikit-learn: machine learning in Python. *Journal of Machine Learning Research*, 12, 2825–2830.
