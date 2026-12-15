@@ -21,10 +21,10 @@ with the same fitted model. 'hindsight' (best threshold on the outer block itsel
 upper bound, reported only for reference and never used to choose.
 
 Each model writes <model>_per_fold.csv and <model>_oof.csv (outer probabilities), so the
-summary can be rebuilt without refitting. `--summarize` applies the strict rule of 9-11 December
+summary can be rebuilt without refitting. `--summarize` applies our earlier strict rule
 (`classification.selection.select_model`: a more complex candidate wins only with a higher
 mean F1 and a Nadeau-Bengio corrected p < 0.05) to every policy separately. The final choice
-(12 December) weighed these results with the final rule (docs/evaluation_corrections.md §9).
+weighed these results with the final rule (docs/evaluation_corrections.md, section 5).
 """
 import argparse
 import json

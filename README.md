@@ -13,11 +13,11 @@ For each purchase at **Everything & Then Some, Ltd.**, we estimate whether the c
 | Will the customer return? | Oblique random forest with seven calendar terms, threshold 0.50 | **F1 0.7528** across four seeds. The always-return baseline scores 0.7117. |
 | How much will they spend if they return? | Equal weights for histogram gradient boosting and a purchase-history rule | **RMSE €1,890.63** among actual returners with observed spend. The rule alone scored €1,953.46 in the selection study. |
 
-**Classification.** We fixed seed 42 for delivery. It scored 0.7572 F1 in validation. The forest led logistic regression with calendar terms by 0.0013 before the gap rule changed. The evidence for that difference is weak. [Selection and seed results](docs/methods.md#model-selection-on-12-december)
+**Classification.** We fixed seed 42 for delivery. It scored 0.7572 F1 in validation. The forest led logistic regression with calendar terms by 0.0013 before the gap rule changed. The evidence for that difference is weak. [Selection and seed results](docs/methods.md#model-selection)
 
 **Spend.** The rule uses purchases in the past year × historical mean purchase value ÷ 4. The blend won four development folds on RMSE. On the [historical holdout](notebooks/08_regression_modelling.ipynb), the rule had lower RMSE (€2,358.61 versus €2,389.15) and higher R² (0.482 versus 0.469), and the blend had lower MAE (€1,224.67 versus €1,266.11).
 
-**Kaggle.** The 12 December submission scored **0.80407 public F1**. It predates the [gap limits](docs/experiments/gap_bounds_20261213/README.md) added on 13 December. That score belongs to the earlier file. The public leaderboard covers 70% of the test set. We selected the model and threshold on development data.
+**Kaggle.** Our submission scored **0.80407 public F1**. We submitted it before adding the [gap limits](docs/experiments/gap_bounds_20261213/README.md). The public leaderboard covers 70% of the test set. We selected the model and threshold on development data.
 
 ## Quick start
 
@@ -148,9 +148,3 @@ To open it on another computer, point both sources at your copy of the repositor
 ```
 
 Shared data preparation, validation, tuning and persistence live in [src](src/). [Classification](classification/) and [regression](regression/) hold task-specific logic. [Tests](tests/) cover the pipeline and prediction interface. [Experiments](experiments/) and [supporting records](docs/README.md) preserve additional comparisons. Generated results and fitted models stay local.
-
-## Delivery checklist
-
-1. Reproduce the two quick-start commands in a clean environment on each platform. The macOS run is still pending.
-2. Compare IDs and predictions in `results/replayed/classification.csv` with `results/predictions/submission.csv` and notebook 07, section 7.
-3. Select one matching competition entry. Keep the historical holdout report separate from the delivery files.

@@ -1,6 +1,6 @@
 # Delivery settings. Shared preprocessing is overridden per task.
 # Model choice uses temporal performance, consistency, effect size and complexity.
-# See docs/evaluation_corrections.md (section 9) for the corrected test and earlier criteria.
+# See docs/evaluation_corrections.md (section 5) for the corrected test and earlier criteria.
 
 # DATA
 data:

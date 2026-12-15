@@ -268,7 +268,7 @@ def comparison_table(results, reference='logistic_regression'):
 def select_one_se(table, simplicity_order):
     """Rule of our first notebook-07 version (one naive SE = std/sqrt(k));
     kept so that recorded run can be reproduced. `select_model` (strict rule of 9-11 December)
-    corrects the variance for overlapping folds; see docs/evaluation_corrections.md §9."""
+    corrects the variance for overlapping folds; see docs/evaluation_corrections.md, section 5."""
     best = table.f1.idxmax(); cutoff = table.loc[best,'f1']-table.loc[best,'f1_se']
     eligible = table.index[table.f1 >= cutoff].tolist()
     chosen = next(name for name in simplicity_order if name in eligible)
@@ -277,7 +277,7 @@ def select_one_se(table, simplicity_order):
 
 def select_model(results, simplicity_order, alpha=0.05, metric='f1'):
     """The strict decision rule of 9-11 December (the same as notebook 03), kept to reproduce the
-    experiments of that period; the final rule (docs/evaluation_corrections.md §9) weighs the
+    experiments of that period; the final rule (docs/evaluation_corrections.md, section 5) weighs the
     p-value together with the mean, consistency, gain size and simplicity.
     a more complex option replaces a simpler one only with a real gain -- a higher mean
     outer-fold score AND a Nadeau-Bengio corrected p-value below `alpha` on the same folds.

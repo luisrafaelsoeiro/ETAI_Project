@@ -2,7 +2,7 @@
 
 [Project home](../README.md) · [Decision guide](README.md) · [Methods](methods.md) · [Commands](running.md) · [Interpretation](interpretation.md)
 
-Start with [classification](../notebooks/07_classification_modelling.ipynb) for return probabilities and campaign targeting, then [regression](../notebooks/08_regression_modelling.ipynb) for spend errors and individual examples. The explanatory run below predates the 13 December gap rule. The noise control uses the updated configuration. The campaign figures depend on assumptions about how customers respond.
+Start with [classification](../notebooks/07_classification_modelling.ipynb) for return probabilities and campaign targeting, then [regression](../notebooks/08_regression_modelling.ipynb) for spend errors and individual examples. The explanations below were computed before we added the gap limits. The campaign figures depend on assumptions about how customers respond.
 
 ## Campaign decisions and expected spend
 
@@ -22,9 +22,9 @@ The two scores answer different questions, so they support different decisions.
 
 The model policy contacts 1,711 occasions, 1,210 of them not followed by a return. Under the same cost and value it **breaks even if about 6.7 % of those 1,210 return because of the contact**; the scenario assumes 10 %. Caveats: the data cannot show that a contact causes a return (a low probability does not mean a customer responds to an incentive), so a controlled trial would be needed before budgeting a campaign; the unit is a purchase occasion, not a unique customer, so a customer with several purchases appears several times, and a contact list needs one scoring date per customer (adding `expected_spend_eur` over overlapping 90-day windows counts the same spending more than once). The campaign cut-off (0.5 here) comes from costs and value; it equals the classification threshold only by coincidence.
 
-## Explanations from the 12 December run
+## Explanations of the final classifier
 
-`main.py` explains the classifier refit on all 5,024 development rows, the oblique random forest + calendar (`src/explain.py`, settings in `config.yaml → explain`, outputs in `results/explain_<run>/`); `classification/automated_explainability.py` also explains the five outer-fold models (diagnostic). Explanations describe what the model uses, not causes. Numbers below: run `20261212_200008_200663` (clean clone, 12 December 2026).
+`main.py` explains the classifier refit on all 5,024 development rows, the oblique random forest + calendar (`src/explain.py`, settings in `config.yaml → explain`, outputs in `results/explain_<run>/`); `classification/automated_explainability.py` also explains the five outer-fold models (diagnostic). Explanations describe what the model uses, not causes. Numbers below: run `20261212_200008_200663`.
 
 - **Permutation importance** (drop in F1 when one original column is shuffled in the validation rows of each temporal fold; the pipeline is refit on each fold's training rows): single columns matter little and their fold-to-fold spread is larger than their mean, because the forest finds the same information in correlated columns. Shuffled together, **the recent purchase counts cost −0.022 F1 and the recent spend −0.012**, the largest effects; the purchase-history size costs −0.003. The calendar columns are each small (weekday −0.002, month sine −0.002).
 - **SHAP** (probability units, 1,000 rows, 100 background rows; additivity error 2e-15): **top 3 by mean |SHAP|: `purchase_count_365d`, `spend_90d`, `line_discount_total`.**

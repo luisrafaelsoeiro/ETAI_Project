@@ -2,7 +2,7 @@
 
 [Project home](../README.md) · [Decision guide](README.md) · [Methods](methods.md) · [Commands](running.md) · [Interpretation](interpretation.md)
 
-The tables and commands below describe several stages of the analysis. Reproduce earlier comparisons using their archived settings. Running a study with today's defaults can change both its training data preparation and scores. The [decision guide](README.md) links the evidence for each stage.
+This page explains how we evaluated the models and why we made each choice. The [decision guide](README.md) links the evidence for each step.
 
 ## Data
 
@@ -20,8 +20,8 @@ Each row is one purchase occasion; every predictor is known at the moment of the
 - **Historical holdout:** the latest 20 % of purchases (2023-06 → 2025-02), with a 90-day gap before it (classification: 5,024 development / 1,286 test rows; regression: 2,659 / 685).
 - **Cross-validation:** 5 expanding-window folds inside the development set, with the same 90-day gap.
 - **Fold boundaries.** every fitted step (imputers, encoders, scalers, customer history) is refitted inside each fold. A fit's customer history reaches its last training date + 90 days: the gap rows are history (their predictors are known) but never training rows (their labels are not), so each validation block sees the history known at its start, like test.csv.
-- **Retraining cadence (walk-forward):** on the same 1,034 development purchases (2021-10-01–2023-03-18), pre-window-tuned LR with a fixed pre-window threshold of 0.3683 gives pooled F1 0.7216 (monthly), 0.7250 (quarterly), 0.7247 (six-monthly), and **0.7295 (trained once)** versus always-returns F1 0.6710 (the first run, on 8 December, gave 0.7227, 0.7223, 0.7237 and 0.7311). One-off training had the highest observed F1 in both runs of this retrospective experiment, supporting one model for the Kaggle batch; this is not proof that retraining never helps. [Notebook 11](../notebooks/11_time_dependent_checks.ipynb) §1 (reproducible run, 13 December 2026); the separate test-environment evidence is historical and not in this repository. This experiment was not repeated for the final oblique random forest.
-- **Decision rule (final, 13 December 2026):** on the same temporal folds, one rule for both tasks weighs together the mean of the main metric, the consistency across folds (the most recent included) and seeds, the practical size of the gain, the statistical evidence and the simplicity of the option. The Nadeau–Bengio corrected paired t-test (variance inflated because expanding folds share training rows; approximate for temporal folds) is complementary evidence, not a pass/fail cut-off: with 5 folds it can rarely reach p < 0.05, and p > 0.05 is not proof of equality. Cleaning rules also need mathematical coherence and a good reconstruction of known values. From 9 to 11 December the preprocessing decisions used a stricter rule (better mean **and** p < 0.05, `classification.selection.select_model`, kept to reproduce them); they are kept in their context ([evaluation corrections §9](../docs/evaluation_corrections.md)).
+- **Retraining cadence (walk-forward):** on the same 1,034 development purchases, logistic regression trained once scored F1 **0.7295**, against 0.7216 (monthly), 0.7250 (quarterly) and 0.7247 (six-monthly); always predicting a return gives 0.6710. Training once was best, so we fit one model for the Kaggle batch. This does not prove that retraining never helps, and we did not repeat it for the final forest ([notebook 11](../notebooks/11_time_dependent_checks.ipynb)).
+- **Decision rule:** on the same temporal folds, we weigh the mean of the main metric, the consistency across folds and seeds, the size of the gain, the statistical evidence and simplicity. The Nadeau–Bengio corrected paired t-test (it accounts for folds sharing training rows) supports the decision but is not a cut-off: with 5 folds it rarely reaches p < 0.05, and p > 0.05 does not mean the options are equal. For cleaning rules we also check that the values respect the column definitions. At first the preprocessing choices used a stricter rule (better mean **and** p < 0.05); none of them changes under the final rule ([how our evaluation changed](evaluation_corrections.md)).
 
 ## Preprocessing
 
@@ -41,47 +41,28 @@ Key decisions:
 - **Outliers:** keep plausible extremes. The classifier uses signed `log1p` on skewed columns followed by MinMax scaling. The spend model uses MinMax scaling without this transform.
 - **Features:** redundant sums, noise and identifiers removed; columns without signal excluded per task. Final model inputs: classification adds `active_windows` and the 7 calendar columns (purchase month, weekday, quarter, month sine and cosine, month end, holiday season); regression uses the purchase-time recipe of notebook 08 (date parts, years as customer), without customer-table geography or `active_windows`.
 
-Full details, with counts and evidence for every rule: [preprocessing reference](../docs/preprocessing_reference.md). Rationale and evidence status of each choice: [decision register](../docs/preprocessing_decisions.md). Protocol corrections of 2026-11-15 and 2026-12-02: [evaluation corrections](../docs/evaluation_corrections.md). Controlled experiments: [recipe comparisons](../docs/recipe_comparisons.md), [preprocessing experiments](../docs/preprocessing_experiments.md).
+The details of each step are in notebooks [01](../notebooks/01_data_cleaning.ipynb), [03](../notebooks/03_missing_values.ipynb), [04](../notebooks/04_outlier_detection.ipynb), [05](../notebooks/05_pipeline_and_models.ipynb) and [06](../notebooks/06_feature_engineering_selection.ipynb). [How our evaluation changed](evaluation_corrections.md) lists the evaluation problems we found and fixed.
 
-## Model selection on 12 December
+## Model selection
 
 1. **Screen nine candidates.** [Fold results](experiments/model_comparison_20261212/) compare three threshold policies on the same inputs without calendar terms. At 0.50, the oblique forest scored 0.7502, the LR/SVM/Extra Trees blend 0.7468, random forest 0.7462, Extra Trees 0.7455, logistic regression (LR) 0.7429, histogram gradient boosting 0.7407, XGBoost 0.7384, SVM 0.7305 and the oblique tree 0.7158. The oblique forest averaged 0.7481 across four seeds. Its largest gains were in the first two folds.
 2. **Check the features.** The [19-variant ablation](experiments/feature_ablation_20261212/README.md) used LR. Adding the calendar gained 0.008 F1 and won four folds. This finding motivated the following exploratory comparison.
 3. **Compare model and calendar together.** The [seed results](experiments/model_comparison_20261212/calendar_study/by_seed.csv) put the calendar forest at 0.7524 versus 0.7511 for LR with calendar terms. Three of the four forest seeds beat plain LR in all five folds. On the last three folds, the calendar forest averaged 0.7438 against 0.7382 for plain LR. Corrected p-values against plain LR ranged from 0.16 to 0.51. The evidence supports a small, uncertain advantage.
-4. **Freeze the threshold.** On the calendar forest, recent inner predictions gave 0.7438 and all inner predictions 0.7442, below 0.7524 at 0.50. We fixed the threshold at 0.50 and retained the preselected seed 42. The [13 December check](experiments/gap_bounds_20261213/README.md) reports the effect of adding gap limits afterwards.
+4. **Freeze the threshold.** On the calendar forest, recent inner predictions gave 0.7438 and all inner predictions 0.7442, below 0.7524 at 0.50. We fixed the threshold at 0.50 and retained the preselected seed 42. Adding the [gap limits](experiments/gap_bounds_20261213/README.md) afterwards moved the mean to 0.7528.
 
-The study entry points are `classification.model_comparison`, `classification.feature_ablation` and `classification.calendar_study` (run with `python -m`). [Notebook 07](../notebooks/07_classification_modelling.ipynb) describes these studies and the options for repeating them. The historical holdout was examined on 7 December and cannot serve as a fresh model-selection sample.
+The study entry points are `classification.model_comparison`, `classification.feature_ablation` and `classification.calendar_study` (run with `python -m`). [Notebook 07](../notebooks/07_classification_modelling.ipynb) describes these studies and the options for repeating them. We had already looked at the historical holdout with the first model, so we did not use it to choose models.
 
-## Public score recorded on 12 December
+## Public Kaggle score
 
-The version with threshold 0.50 predicted 700 returns among 986 rows and scored 0.80407 public F1. The exploratory 0.45 version predicted 762 returns and scored 0.78468. These submissions predate the gap limits. The public portion covers 70% of the competition test set. The team chose the threshold on development data.
+The version with threshold 0.50 predicted 700 returns among 986 rows and scored 0.80407 public F1. The exploratory 0.45 version predicted 762 returns and scored 0.78468. Both were submitted before we added the gap limits. The public portion covers 70% of the competition test set. The team chose the threshold on development data.
 
-## Earlier classification protocol and implementation
+## Oblique models and tuning
 
-The classification registry now implements `oblique_tree` as
-`SparseRandomProjection → DecisionTreeClassifier`, and `oblique_random_forest`
-as `BaggingClassifier` over independently seeded copies of that pipeline.
-Both are placed after the unchanged shared preprocessing, so projection matrices
-are fitted inside each training fold. This is the classroom-style construction,
-not the node-wise SPORF algorithm of [Tomita et al. (2020), *Sparse Projection
-Oblique Randomer Forests*, JMLR 21(104), 1–39](https://www.jmlr.org/papers/v21/18-664.html).
-No `treeple` dependency is required. Previous treeple scores and submissions are
-historical and must not be attributed to these models.
+We build `oblique_tree` as `SparseRandomProjection → DecisionTreeClassifier`, and `oblique_random_forest` as a `BaggingClassifier` over independently seeded copies of that pipeline. Both come after the shared preprocessing, so the projections are fitted inside each training fold. This follows the construction from class, not the node-wise SPORF algorithm of [Tomita et al. (2020), *Sparse Projection Oblique Randomer Forests*, JMLR 21(104), 1–39](https://www.jmlr.org/papers/v21/18-664.html).
 
-The common development protocol is 5 expanding-window folds, a 90-day gap,
-20 Optuna trials per outer fold and 40 final trials. Optuna maximises ROC-AUC
-(log-loss is also available), while the selection metric is F1. Brier and
-log-loss are reported as positive errors. Balanced class weights have been
-removed from the production search spaces; historical notebook ablations remain
-as evidence, not as the final configuration. Block B compared learned thresholds (recent inner OOF predictions) with the fixed 0.5; the final configuration uses the fixed 0.5 (see Results).
+Tuning uses the same 5 expanding-window folds and 90-day gap, with 20 Optuna trials per outer fold and 40 final trials. Optuna maximises ROC-AUC, and the models are compared on F1. We tried balanced class weights but removed them: the gain was small and the model predicted too few returners. `results/runs.csv` keeps every run; the printed scoreboard shows the rows with `protocol=projection_v2_nested_f1`.
 
-`results/runs.csv` retains historical rows; new classification rows carry
-`protocol=projection_v2_nested_f1` and the printed scoreboard filters to
-that protocol. Filter on the protocol for comparisons, and use the archived
-config and run identifier to recover the exact model. `submission.csv` always
-represents the latest run. Both holdout flags are disabled for experiments.
-
-**Earlier protocol (7 December, logistic regression selected; historical).** The [7 December notebook in Git history](https://github.com/luisrafaelsoeiro/ETAI_Project/blob/2c3685aa7bfa85ab4250c6079df4e942454ce2a4/docs/experiments/07_classification_modelling_20261207.ipynb) holds the development-only protocol of that day: seven candidates (LR, SVM, oblique tree, RF, ET, oblique RF and LR+SVM+ET), identical preprocessing, nested temporal ROC-AUC tuning (20 per outer fold), and F1 thresholds selected on the latest 18 months of inner OOF predictions. It reports fold dates, always-returns F1, Brier, calibration and segment diagnostics; comparison uses an approximate corrected paired t-test and a predeclared one-SE simplicity order. The selected candidate receives 40 final trials; its deployment threshold is selected from recent outer OOF rows. The completed run selected logistic regression, with the highest mean F1 (0.7392) and the simplest model within the one-SE band (cutoff 0.7276). Corrected p-values do not establish superiority of another candidate. The earlier accuracy/F1 experiments are not in this repository. Balanced class weights are excluded because the historical marginal gain did not justify underpredicting returners; thresholds control the operating point. Campaign curves, threshold sweeps and gains use saved outer development OOF predictions. SHAP uses permutation explanations for LR, SVM and both oblique estimators on fold-local transformed features; LIME uses the selected model with fold-training backgrounds. The SVM callable retains its fitted sigmoid calibration. Explanations and business scenarios are descriptive, not causal. Sections 8–10 completed in AC2: the selected LR models reproduce their archived OOF probabilities, and LIME explains 15 profiles with variable local fidelity. The reconstructed SVM folds 3 and 5 changed no decisions; reconstructed oblique-tree fold 3 differed by up to 0.419206 probability and changed 77/837 decisions. Its SHAP values explain that refit, not the original OOF estimator. No archived comparison scores were replaced. No locked-test charts are produced. F1 is the Kaggle metric (confirmed). The 7 December selection used the one-SE rule; under the current decision rule the choice is the same, because logistic regression had the highest mean F1 (the smallest corrected p against it was 0.21). Its learned threshold was later replaced by a fixed 0.5 (see Results).
+**First version.** Our first comparison had seven candidates (LR, SVM, oblique tree, RF, ET, oblique RF and an LR+SVM+ET blend) with the same preprocessing, nested temporal tuning and a threshold learned from recent predictions. Logistic regression had the highest mean F1 (0.7392), so it was our first choice. The calendar comparison above later replaced it with the oblique forest, and the learned threshold with a fixed 0.5. The [first notebook](https://github.com/luisrafaelsoeiro/ETAI_Project/blob/2c3685aa7bfa85ab4250c6079df4e942454ce2a4/docs/experiments/07_classification_modelling_20261207.ipynb) is in the Git history.
 
 ## Time-dependent data
 
@@ -98,9 +79,9 @@ Every split, fill, feature and label is checked with one question: **at the mome
 | Fills and per-customer features look only backwards | `CustomerHistoryFiller`, `prior_*` columns |
 | Past labels only once known (purchase date + 90 days before the row) | `PastLabelFeatures` (off: no gain) |
 | Master data is a snapshot: each field must be knowable on the purchase date | registration year supplies customer tenure in regression. Both models exclude mutable profile and geographic fields |
-| A leak can also *lower* a score (train/serve mismatch) | historical audit §7 (not in this repository) |
+| A leak can also *lower* a score (train/serve mismatch) | an earlier check (not in this repository) |
 
-**Limitation:** the feature exclusions were chosen in notebook 06 with statistics over the whole development set. For classification, selection learned inside the CV reproduces their gain. For regression it does not: the fixed lists are €3.3 RMSE better than no exclusions, and in-CV selectors are not. Read that small gain as an upper bound; the locked test set has already been examined (7 December notebook 07 run) and is not an independent unbiased check; use development-only temporal validation for further decisions.
+**Limitation:** the feature exclusions were chosen in notebook 06 with statistics over the whole development set. For classification, selection learned inside the CV reproduces their gain. For regression it does not: the fixed lists are €3.3 RMSE better than no exclusions, and in-CV selectors are not. Read that small gain as an upper bound; we had already looked at the historical holdout with the first model, so it is not an independent check.
 
 ## Repository layout
 
@@ -123,11 +104,11 @@ ETAI_Project/
 └── results/, models/    # generated by main.py (git-ignored)
 ```
 
-Shared logic is implemented once in `src/`; each task package holds only what differs (training rows, models, metrics). Several notebooks use archived settings to reproduce earlier experiments.
+Shared logic is implemented once in `src/`; each task package holds only what differs (training rows, models, metrics).
 
-## Notebook provenance
+## Notebooks
 
-The [project guide](../README.md#notebooks) links the current notebooks. Older reviews record decisions at the time of each experiment.
+The [project guide](../README.md#notebooks) links the notebooks.
 
 | Notebook | Content |
 |---|---|
@@ -138,8 +119,8 @@ The [project guide](../README.md#notebooks) links the current notebooks. Older r
 | `04_outlier_detection` | data errors vs valid extremes; transformations and row removal tested in temporal CV |
 | `05_pipeline_and_models` | preprocessing recipe, encoder × scaler comparison, first model comparison |
 | `06_feature_engineering_selection` | redundancy, relevance, permutation importance, engineered features, feature selection |
-| `07_classification_modelling` | the final classifier (oblique RF + calendar, threshold 0.5): how it was chosen (saved comparison, re-runnable by code), its final fit, OOF calibration, segments, threshold sweep, campaign and gains, SHAP/LIME. See [model selection](#model-selection-on-12-december) for the calendar comparison. |
+| `07_classification_modelling` | the final classifier (oblique RF + calendar, threshold 0.5): how it was chosen (saved comparison), its final fit, OOF calibration, segments, threshold sweep, campaign and gains, SHAP/LIME. See [model selection](#model-selection) for the calendar comparison. |
 | `08_regression_modelling` | conditional spend: model comparison, business-rule blend, tuning, residuals and spend drivers |
 | `09_missing_values_and_deployment` | imputers as a setting (median … missForest, categorical helpers, multiple imputation), hidden-value test, saving the model and `predict.py` |
 | `10_dashboard_export` | cleaned purchases and customers for the dashboard |
-| `11_time_dependent_checks` | F1 walk-forward, threshold stability, historical logistic regression results; the earlier audit is outside this repository |
+| `11_time_dependent_checks` | F1 walk-forward, threshold stability, logistic regression results |
