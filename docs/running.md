@@ -169,6 +169,12 @@ or `finalize_classification.py` (which reads the archive of one chosen run; see 
 campaign view and SHAP/LIME; the CLI can also explain the saved fold models.
 Keep both test_set flags false during all experiments.
 
+## Preprocessing sensitivity
+
+Run `python -m experiments.orf_preprocessing` to reproduce the [five-fold F1 table](experiments/orf_preprocessing_f1.csv) used in notebooks 05, 06 and 09. It writes a fresh copy under `results/` and compares it with the archive.
+
+Each alternative changes one preprocessing step. The classifier keeps seed 42, its threshold of 0.50 and each fold's [selected hyperparameters](experiments/gap_bounds_20261213/orf_calendar_seed42_per_fold.csv). The pipeline fits encoders, imputers and selectors on earlier purchases only. Some projections have more components than the selected inputs, which triggers a scikit-learn warning. This comparison measures the effect of replacing a step without retuning the forest.
+
 ## Historical holdout reporting
 
 Use the archive that `main.py` wrote under `results/classification_<model>_<run>/`. Substitute the actual directory name below. The first command checks the archive. Run the second only for a historical assessment that has not already been recorded for that run.

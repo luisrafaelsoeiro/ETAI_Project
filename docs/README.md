@@ -36,6 +36,6 @@ The [paired fold records](experiments/gap_bounds_20261213/fold_scores.csv) isola
 ## Experiments and older records
 
 - **Alternatives.** [Amount recovery and purchase patterns](experiments/history_recovery/README.md), [seasonal spend](experiments/conditional_spend/README.md), [threshold policies](experiments/threshold_policies/README.md) and [earlier classifier in Git history](https://github.com/luisrafaelsoeiro/ETAI_Project/blob/2c3685aa7bfa85ab4250c6079df4e942454ce2a4/docs/experiments/07_classification_modelling_20261207.ipynb).
-- **Preprocessing.** [Rule reference](preprocessing_reference.md), [decision register](preprocessing_decisions.md), [experiments](preprocessing_experiments.md), [recipe comparisons](recipe_comparisons.md) and [archived notebook settings](experiments/configs_of_the_time/).
+- **Preprocessing.** [Delivery classifier sensitivity check](running.md#preprocessing-sensitivity), [Rule reference](preprocessing_reference.md), [decision register](preprocessing_decisions.md), [experiments](preprocessing_experiments.md), [recipe comparisons](recipe_comparisons.md) and [archived notebook settings](experiments/configs_of_the_time/).
 - **Exploration.** [Supporting distributions](experiments/exploration_distributions/README.md) and [data dictionary](../data/README.md).
 - [Historical regression review](regression_notebook_review.md) and [current delivery checklist](../README.md#delivery-checklist).
