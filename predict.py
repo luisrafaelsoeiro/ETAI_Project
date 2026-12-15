@@ -25,10 +25,6 @@ Output columns (`--task both`, the default):
 `--submissions-dir DIR` (both tasks) also writes DIR/classification.csv (the Kaggle file, checked
 against sample_submission.csv) and DIR/regression.csv (spend for the predicted returners only).
 
-Integration note (2026-12-10): this file unifies the `missing-values-deployment` predict.py
-(tested API, input-column checks, library-version warnings) with the `regression-modelling`
-one (--single, --submissions-dir, expected spend, the classifier's own threshold). The
-classification branch's replay of one archived classifier is `replay_classification.py`.
 """
 import argparse
 import sys
