@@ -37,7 +37,7 @@ Key decisions:
 - **Recover before imputing:** 762 values are recomputed exactly from identities (e.g. mean purchase value = total spend / purchase count) instead of being estimated.
 - **Structural vs unknown:** history statistics that cannot exist (e.g. gap days on a first purchase) are set to 0 and flagged (`is_first_purchase`, `has_gap_history`).
 - **Last purchase gap:** when the days since the previous purchase and the mean gap are both unknown and history can't recover them, the window counts bound the days (a window with no purchase: more than *w* days; *c* purchases in *w* days: at most *w* − *c* + 1); the middle of the limits replaces the median (about 3× closer on hidden values, [notebook 03](../notebooks/03_missing_values.ipynb) §17).
-- **Impossible values:** 24 consistency rules; inflated values (e.g. a previous maximum above total spend) are set to missing and imputed within the row's own limits.
+- **Impossible values:** 25 consistency rules; inflated values (e.g. a previous maximum above total spend) are set to missing and imputed within the row's own limits.
 - **Outliers:** keep plausible extremes. The classifier uses signed `log1p` on skewed columns followed by MinMax scaling. The spend model uses MinMax scaling without this transform.
 - **Features:** redundant sums, noise and identifiers removed; columns without signal excluded per task. Final model inputs: classification adds `active_windows` and the 7 calendar columns (purchase month, weekday, quarter, month sine and cosine, month end, holiday season); regression uses the purchase-time recipe of notebook 08 (date parts, years as customer), without customer-table geography or `active_windows`.
 
@@ -54,7 +54,7 @@ The study entry points are `classification.model_comparison`, `classification.fe
 
 ## Public Kaggle score
 
-The version with threshold 0.50 predicted 700 returns among 986 rows and scored 0.80407 public F1. The exploratory 0.45 version predicted 762 returns and scored 0.78468. Both were submitted before we added the gap limits. The public portion covers 70% of the competition test set. The team chose the threshold on development data.
+The version with threshold 0.50 predicted 700 returns among 986 rows and scored 0.80407 public F1. The exploratory 0.45 version predicted 762 returns and scored 0.78468. The gap limits we added later change none of the 986 test purchases, so the current pipeline still produces the 0.50 file. The public portion covers 70% of the competition test set. The team chose the threshold on development data.
 
 ## Oblique models and tuning
 

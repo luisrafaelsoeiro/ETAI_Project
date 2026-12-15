@@ -8,16 +8,16 @@ For each purchase at **Everything & Then Some, Ltd.**, we estimate whether the c
 
 ## Results
 
-| Question | Delivered model | Five-fold temporal validation |
-|---|---|---|
-| Will the customer return? | Oblique random forest with seven calendar terms, threshold 0.50 | **F1 0.7528** across four seeds. The always-return baseline scores 0.7117. |
-| How much will they spend if they return? | Equal weights for histogram gradient boosting and a purchase-history rule | **RMSE €1,890.63** among actual returners with observed spend. The rule alone scored €1,953.46 in the selection study. |
+| Question | Delivered model | Five-fold temporal validation | Historical holdout (latest 20%) |
+|---|---|---|---|
+| Will the customer return? | Oblique random forest with seven calendar terms, threshold 0.50 | **F1 0.7528** across four seeds. The always-return baseline scores 0.7117. | Not used to score the final classifier: we had already looked at this period with our first model. |
+| How much will they spend if they return? | Equal weights for histogram gradient boosting and a purchase-history rule | **RMSE €1,890.63** among actual returners with observed spend. The rule alone scored €1,953.46. | Blend: RMSE €2,389.15, MAE €1,224.67, R² 0.469. Rule alone: RMSE €2,358.61, MAE €1,266.11, R² 0.482 (685 returns). |
 
-**Classification.** We fixed seed 42 for delivery. It scored 0.7572 F1 in validation. The forest led logistic regression with calendar terms by 0.0013 before the gap rule changed. The evidence for that difference is weak. [Selection and seed results](docs/methods.md#model-selection)
+**Classification.** We kept seed 42 for delivery (0.7572 F1 in validation). The forest beat logistic regression with the same calendar terms by only 0.0013, so the choice is close; we kept it because three of its four seeds beat plain logistic regression on all five folds. The "oblique" forest is a bagging of trees that each see a random projection of the inputs (the construction from class, not the SPORF algorithm). [Selection and seed results](docs/methods.md#model-selection)
 
-**Spend.** The rule uses purchases in the past year × historical mean purchase value ÷ 4. The blend won four development folds on RMSE. On the [historical holdout](notebooks/08_regression_modelling.ipynb), the rule had lower RMSE (€2,358.61 versus €2,389.15) and higher R² (0.482 versus 0.469), and the blend had lower MAE (€1,224.67 versus €1,266.11).
+**Spend.** The rule uses purchases in the past year × historical mean purchase value ÷ 4. We kept the blend because it won four of the five development folds on RMSE, even though on the [historical holdout](notebooks/08_regression_modelling.ipynb) the rule alone had lower RMSE (€2,358.61 versus €2,389.15) and higher R² (0.482 versus 0.469). The holdout is a single period, and the blend still had the lower MAE there (€1,224.67 versus €1,266.11).
 
-**Kaggle.** Our submission scored **0.80407 public F1**. We submitted it before adding the [gap limits](docs/experiments/gap_bounds_20261213/README.md). The public leaderboard covers 70% of the test set. We selected the model and threshold on development data.
+**Kaggle.** Our final submission scored **0.80407 public F1** (threshold 0.50, 700 predicted returns). The current pipeline produces exactly this file: the [gap limits](docs/experiments/gap_bounds_20261213/README.md) we added afterwards change none of the 986 test purchases. The public leaderboard covers 70% of the test set. We selected the model and threshold on development data.
 
 ## Quick start
 
