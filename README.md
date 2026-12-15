@@ -15,7 +15,7 @@ For each purchase at **Everything & Then Some, Ltd.**, we estimate whether the c
 
 **Classification.** We fixed seed 42 for delivery. It scored 0.7572 F1 in validation. The forest led logistic regression with calendar terms by 0.0013 before the gap rule changed. The evidence for that difference is weak. [Selection and seed results](docs/methods.md#model-selection-on-12-december)
 
-**Spend.** The rule uses purchases in the past year × historical mean purchase value ÷ 4. The blend won four development folds on RMSE. On the [historical holdout](notebooks/08_regression_modelling.ipynb), the rule had lower RMSE (€2,358.61 versus €2,389.15) and the blend had lower MAE (€1,224.67 versus €1,266.11).
+**Spend.** The rule uses purchases in the past year × historical mean purchase value ÷ 4. The blend won four development folds on RMSE. On the [historical holdout](notebooks/08_regression_modelling.ipynb), the rule had lower RMSE (€2,358.61 versus €2,389.15) and higher R² (0.482 versus 0.469), and the blend had lower MAE (€1,224.67 versus €1,266.11).
 
 **Kaggle.** The 12 December submission scored **0.80407 public F1**. It predates the [gap limits](docs/experiments/gap_bounds_20261213/README.md) added on 13 December. That score belongs to the earlier file. The public leaderboard covers 70% of the test set. We selected the model and threshold on development data.
 
@@ -117,6 +117,35 @@ For a short review, start with **07** and **08**. Use **00–06** to trace the d
 To open it on another computer, point both sources at your copy of the repository: **Transform data → Data source settings → Change source**, then **Refresh**.
 
 ## Repository structure
+
+```
+.
+├── main.py                      # entry point: evaluate, tune and save both models
+├── predict.py                   # entry point: predict a CSV (batch or one purchase) without retraining
+├── config.yaml                  # every setting that can change without editing code
+├── requirements.txt             # pinned direct dependencies (requirements-lock.txt: full freeze)
+├── finalize_classification.py   # utility: check a frozen classification run and report the holdout once
+├── replay_classification.py     # utility: predict test.csv with a saved classifier and its run config
+├── explain_classification.py    # utility: regenerate explanations from a main.py run, without training
+├── conditional_spend.py         # study: exploratory regression comparison (notebook 08)
+├── noise_control.py             # study: random-noise negative control (notebook 00)
+├── src/                         # shared by both tasks: loading, cleaning, history, preprocessing,
+│                                #   pipeline, evaluation, tuning, results, explanations
+├── classification/              # task 1 (return within 90 days?): model, evaluation, selection studies
+├── regression/                  # task 2 (spend if the customer returns): model, evaluation, challengers
+├── experiments/                 # development-only studies, independent of the delivery pipeline
+├── tests/                       # checks for the pipeline, leakage and prediction interface (docs/running.md)
+├── notebooks/                   # 00–11, the reasoning behind each decision (see Notebooks)
+├── docs/                        # methods, decision records and experiment results (docs/experiments/)
+├── dashboard/                   # Power BI dashboard and screenshots
+├── data/
+│   ├── raw/                     # train.csv, test.csv, clientes.csv, sample_submission.csv
+│   ├── dashboard/               # cleaned tables written by notebook 10 for Power BI
+│   ├── examples/                # new purchases for trying predict.py
+│   └── README.md                # input definitions
+├── results/                     # created by main.py / predict.py: reports, predictions (not tracked)
+└── models/                      # created by main.py: fitted pipelines (not tracked)
+```
 
 Shared data preparation, validation, tuning and persistence live in [src](src/). [Classification](classification/) and [regression](regression/) hold task-specific logic. [Tests](tests/) cover the pipeline and prediction interface. [Experiments](experiments/) and [supporting records](docs/README.md) preserve additional comparisons. Generated results and fitted models stay local.
 
