@@ -1,5 +1,7 @@
 # Preprocessing decisions: rationale, evidence and open comparisons
 
+> **Historical register.** These comparisons used earlier models. Read the [current feature and imputation choices](README.md#what-went-into-the-delivered-models) alongside the original evidence.
+
 Updated 2026-11-16. This register describes the configured recipe and the scope of its evidence. The refreshed grid and expanded KNN sensitivity results are in [the comparison record](recipe_comparisons.md); they do not establish a final optimal recipe.
 
 ## How to read a decision

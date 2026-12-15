@@ -103,9 +103,12 @@ class SkewLog1p(TransformerMixin, BaseEstimator):
     def transform(self, X):
         check_is_fitted(self, "positions_")
         result = np.asarray(X, dtype=float).copy()
-        if np.any(result[:, self.positions_] < 0):
-            raise ValueError("log1p experiment expects non-negative values in selected columns.")
-        result[:, self.positions_] = np.log1p(result[:, self.positions_])
+        # The columns were chosen because they are non-negative on the training rows, where this is
+        # exactly log1p. A negative value outside that range (an inconsistent new record, or the
+        # impossible rows permutation importance builds by shuffling one count against the others)
+        # gets sign(x) * log1p(|x|): monotonic and continuous, instead of stopping predict.py.
+        values = result[:, self.positions_]
+        result[:, self.positions_] = np.sign(values) * np.log1p(np.abs(values))
         return result
 
     def get_feature_names_out(self, input_features=None):

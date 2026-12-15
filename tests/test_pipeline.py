@@ -216,6 +216,9 @@ def test_numeric_transforms_can_be_limited_to_target_columns():
     assert log.columns_ == ["net_total"]
     out = log.transform(X)
     assert np.allclose(out[:, 0], np.log1p(X[:, 0])) and np.array_equal(out[:, 1], X[:, 1])
+    negative = log.transform(np.array([[-5., 10.]]))
+    assert np.isclose(negative[0, 0], -np.log1p(5)) and negative[0, 1] == 10, \
+        "a negative new value gets sign(x) * log1p(|x|), not an error"
     clip = Winsorizer(columns, .25, .75, targets=["net_total"]).fit(X)
     out = clip.transform(X)
     assert out[:, 0].max() == np.quantile(X[:, 0], .75), "target column is clipped"
@@ -1032,7 +1035,7 @@ def test_tuning_and_nested_cv_run_on_temporal_folds():
     scoring = select_scoring(TASKS["classification"].evaluate.SCORING, cfg["classification"]["metrics"])
     dates = data["extras_dev"][cfg["data"]["date_column"]]
     folds = temporal_folds(dates, 3, cfg["cv"]["gap_days"])
-    space = cfg["classification"]["tuning"]["search_spaces"]["logistic_regression"]
+    space = cfg["classification"]["tuning"]["search_spaces"][cfg["classification"]["model"]["type"]]  # the configured model
     best, study = tune_pipeline(classification_pipeline(), data["X_dev"], data["y_dev"], folds,
                                 scoring["accuracy"], space, n_trials=2, random_state=0)
     assert len(study.trials) == 2 and set(study.best_params) == set(space)
@@ -1207,14 +1210,16 @@ def test_active_windows_counts_disjoint_periods_and_preserves_missingness():
         np.testing.assert_allclose(single["active_windows"], result.loc[[index], "active_windows"], equal_nan=True)
 
 
-def test_active_windows_is_common_to_both_tasks():
-    for task in TASKS:
-        prepared = task_data(task)
-        recipe = prepared["preprocessing_config"]
-        assert recipe["numeric_features"].count("active_windows") == 1
-        for split in ("X_dev", "X_kaggle"):
-            values = prepared[split]["active_windows"].dropna()
-            assert values.between(0, 4).all() and (values % 1 == 0).all()
+def test_active_windows_is_used_by_classification_only():
+    # Decision 2026-12-10 (branch integration): classification keeps active_windows (nb06 13); the
+    # regression keeps the purchase-time recipe its HGB + rule blend was validated on, without it.
+    prepared = task_data("classification")
+    assert prepared["preprocessing_config"]["numeric_features"].count("active_windows") == 1
+    for split in ("X_dev", "X_kaggle"):
+        values = prepared[split]["active_windows"].dropna()
+        assert values.between(0, 4).all() and (values % 1 == 0).all()
+    regression = task_data("regression")["preprocessing_config"]
+    assert "active_windows" not in regression["numeric_features"]
     # History may recover gaps/categories, but not the counts defining active_windows.
     data = task_data("classification")
     history = classification_pipeline().named_steps["history"]

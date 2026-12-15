@@ -1,32 +1,29 @@
-# ETAI 2026/27 | Customer Repurchase & Spend Prediction
+# ETAI 2026/27 · Customer repurchase and spend
 
-Group project for **Everything & Then Some, Ltd.**, a diversified wholesaler. From historical purchase data, the project answers two questions for every customer purchase:
-
-1. **Classification:** will the customer buy again within the next 90 days? (`repeat_purchase_90d`)
-2. **Regression:** if they return, how much will they spend in those 90 days? (`spend_next_90d`)
-
-Customers unlikely to return can be targeted with retention incentives; customers expected to spend more can be prioritised for account management.
+For each purchase at **Everything & Then Some, Ltd.**, we estimate whether the customer will buy again within 90 days and how much they will spend if they return. A sales team can use the probability to prioritise retention calls and the expected amount to plan account coverage.
 
 **Team:** David Carrilho (20231693) · Diogo Padilha (20260620) · Luís Soeiro (20211536) · Maria Inês Santos (20231630)
 
----
+[Run the pipeline](#quick-start) · [Results](#results) · [Notebooks](#notebooks) · [Decision guide](docs/README.md) · [Technical reference](docs/running.md)
 
 ## Results
 
-| Task | Model | Development (temporal CV) | Locked test | Reference |
-|---|---|---|---|---|
-| Classification | Logistic regression (C tuned on ROC-AUC, no balanced weights, fixed threshold **0.5**) | nested F1 **0.7401 ± 0.0285**, ROC-AUC 0.7794, Brier 0.1943 (measured on the earlier target + robust recipe without `log1p`; to be rerun on the adopted target + minmax + `log1p` recipe) | not yet: run the finalisation after the recipe decision | always-returns F1 0.7117 |
-| Regression | Histogram gradient boosting averaged 50/50 with the business rule (`count_365d × mean purchase value / 4`), target in euros | RMSE **1890.67** (rule alone 1953.46; better on 4/5 folds; MAE 1211 vs 1278) | historical holdout already observed (see [notebook 08](notebooks/08_regression_modelling.ipynb)) | dummy RMSE 2472 |
+| Question | Delivered model | Five-fold temporal validation |
+|---|---|---|
+| Will the customer return? | Oblique random forest with seven calendar terms, threshold 0.50 | **F1 0.7528** across four seeds. The always-return baseline scores 0.7117. |
+| How much will they spend if they return? | Equal weights for histogram gradient boosting and a purchase-history rule | **RMSE €1,890.63** among actual returners with observed spend. The rule alone scored €1,953.46 in the selection study. |
 
-F1 on the repurchase class is the **Kaggle metric (confirmed)**. Classification results are from `python main.py --task classification` on 9 December 2026 (run `20261209_094407_981322`): five outer temporal folds, 20 ROC-AUC tuning trials per fold, a fixed 0.5 threshold, and 40 final trials (chosen C = 0.0704). The 7 December notebook 07 run (nested F1 0.7392 with a learned threshold of 0.3677) selected the same model; a nested comparison then showed that learning the threshold does not raise F1 ([threshold policies](docs/experiments/threshold_policies/README.md)), so the threshold is a fixed 0.5. The recipe (scaler and `log1p`) is still open: the preprocessing branch changed it on 8 December and the team decides which one the final classifier uses. The regression results remain historical. The earlier accuracy-era evidence and treeple experiments are not current F1 results. The common feature recipe includes `active_windows`; the small cap99 ablation gain (+0.0014 F1) is not adopted.
+**Classification.** We fixed seed 42 for delivery. It scored 0.7572 F1 in validation. The forest led logistic regression with calendar terms by 0.0013 before the gap rule changed. The evidence for that difference is weak. [Selection and seed results](docs/methods.md#model-selection-on-12-december)
 
-Development comparison scores are means from 5 expanding-window temporal folds (see [Validation](#validation)); the final locked-test score is reported separately. The locked test set has been scored by notebook 07 and is therefore no longer unseen; it must not be used for further tuning.
+**Spend.** The rule uses purchases in the past year × historical mean purchase value ÷ 4. The blend won four development folds on RMSE. On the [historical holdout](notebooks/08_regression_modelling.ipynb), the rule had lower RMSE (€2,358.61 versus €2,389.15) and the blend had lower MAE (€1,224.67 versus €1,266.11).
 
----
+**Kaggle.** The 12 December submission scored **0.80407 public F1**. It predates the [gap limits](docs/experiments/gap_bounds_20261213/README.md) added on 13 December. That score belongs to the earlier file. The public leaderboard covers 70% of the test set. We selected the model and threshold on development data.
 
 ## Quick start
 
-Windows PowerShell:
+Run from the repository root with Python 3.12. The four input files are under [data/raw](data/raw/). Keep the original file names and column names. The commands below use the supplied [settings](config.yaml).
+
+### Windows PowerShell
 
 ```powershell
 py -3.12 -m venv .venv
@@ -34,7 +31,7 @@ py -3.12 -m venv .venv
 python -m pip install -r requirements.txt
 ```
 
-macOS or Linux (Python 3.12):
+### macOS or Linux
 
 ```bash
 python3.12 -m venv .venv
@@ -44,310 +41,68 @@ python -m pip install -r requirements.txt
 
 Python 3.12 is the tested version (`main.py` warns on another one). `requirements.txt` pins the direct dependencies to the tested versions. For an exact rebuild of the tested environment, every transitive package included, install `requirements-lock.txt` instead (a freeze made on Windows).
 
-```bash
-python main.py                          # both tasks
-python main.py --task classification    # or: --task regression
-python main.py --refit-on-all-rows      # train the delivery models on all eligible labelled rows
-python tests/test_pipeline.py           # automated pipeline checks
-python tests/test_classification_config.py  # config, oblique models, calibration and export
-python tests/test_nested_selection.py       # nested threshold and leakage checks
-python tests/test_explainability.py         # OOF, campaign and prediction-space checks
-python tests/test_finalization.py           # frozen config and single-evaluation guard
-python tests/test_automated_explainability.py  # original fold models and automatic XAI
-python -m unittest tests.test_explain       # permutation importance, SHAP, LIME on a small pipeline
-python -m classification.threshold_experiment  # fixed vs learned threshold, nested (development only)
-```
+### Train both models and predict the test batch
 
 ```bash
-python predict.py data/examples/new_purchases.csv predictions.csv   # predict new purchases with the saved models
-python predict.py data/raw/test.csv predictions.csv --task classification
+python main.py --refit-on-all-rows
 python predict.py data/raw/test.csv results/purchase_predictions.csv --submissions-dir results/replayed
+```
+
+The first command evaluates on development folds, fixes the settings and refits on all eligible labelled purchases. It writes fitted pipelines and library versions to `models/`. The second loads these pipelines without retraining. Allow roughly 30–40 minutes for training on a laptop. Runtime depends on hardware.
+
+| Output | Contents |
+|---|---|
+| `results/purchase_predictions.csv` | All input rows in order, with probability, decision, conditional spend and expected spend |
+| `results/replayed/classification.csv` | Kaggle columns `ID` and `repeat_purchase_90d`, checked against the sample submission |
+| `results/replayed/regression.csv` | `ID`, `repeat_purchase_90d` and `spend_next_90d` for predicted returners only |
+
+### Predict one purchase
+
+Use a CSV with the test schema and exactly one row. The first command makes a reproducible example from the supplied data.
+
+```bash
 python -c "import pandas as pd; pd.read_csv('data/raw/test.csv', nrows=1).to_csv('results/one_purchase.csv', index=False)"
 python predict.py results/one_purchase.csv results/one_prediction.csv --single
 ```
 
-With both tasks, the per-purchase output gives the return probability, return decision, expected spend
-conditional on return, and `expected_spend_eur` (probability times conditional spend, with zero spend on
-non-return). A new purchase uses the same columns as `test.csv`.
+`repeat_probability` gives the chance of returning. The decision is `repeat_purchase_90d`. A probability of 0.60 and a conditional `spend_next_90d` of €500 imply **€300 expected spend** (`expected_spend_eur`), allowing for zero spend if the customer does not return.
 
-For each task, `main.py` loads and validates the data, cleans it, sets the locked test set aside, cross-validates the configured pipeline against a dummy baseline, optionally tunes it (Optuna + nested CV; for classification the notebook 07 protocol, archived in `results/classification_<model>_<run>/` for the finalisation), refits it, saves it, writes the test.csv predictions and then, for classification, explains it: the saved model in `results/explain_<run>/` (SHAP and LIME in-sample, permutation importance on fold models) and the fold models out of fold in `results/classification_<model>_<run>/explainability/`. An explanation failure only warns. `test_set.evaluate: true` reports the chosen models on the historical holdout (already observed by earlier runs); for delivery, `--refit-on-all-rows` refits on every eligible labelled purchase, including gap rows.
+[Additional commands, tests and model files](docs/running.md) · [Input definitions](data/README.md)
 
-| Output (git-ignored) | Content |
+## Validation
+
+- Five expanding temporal folds leave 90 days between training and validation. Imputers and encoders learn inside each fold. Customer history stays fixed across each prediction batch.
+- We tune classification hyperparameters on inner ROC-AUC and compare decisions on outer F1. For spend, RMSE gives larger errors more weight. MAE and R² complement it.
+- We weigh mean performance, consistency, practical gain, uncertainty and complexity. The corrected paired test supports the decision. For cleaning, we also check mathematical constraints and reconstruction of hidden values.
+- The historical holdout has already been examined. Some feature screens used the full development sample and the calendar comparison followed earlier results. Read small improvements with caution.
+
+[Full methods](docs/methods.md) · [Decision table and experiment records](docs/README.md) · [Explanations and business scenarios](docs/interpretation.md)
+
+## Notebooks
+
+For a short review, start with **07** and **08**. Use **00–06** to trace the decisions. Earlier experiments retain their own configurations and metrics. Run cells from top to bottom with the project environment selected as the kernel.
+
+| Notebook | Question |
 |---|---|
-| `results/runs.csv` | scoreboard: one row per run and task |
-| `results/<task>_<model>_<run>.txt` | full run report (per-fold scores, tuning, out-of-fold diagnostics) |
-| `results/predictions/classification.csv` | Kaggle submission (`ID`, `repeat_purchase_90d`), checked against `sample_submission.csv` |
-| `results/predictions/regression.csv` | conditional spend for predicted returners (`ID`, `repeat_purchase_90d`, `spend_next_90d`), created when both tasks run |
-| `results/predictions/regression_all_purchases.csv` | conditional spend for every input purchase, useful for regression-only runs |
-| `models/<task>_pipeline.joblib` | fitted pipeline (preprocessing + model), ready for `predict.py`, or `src/pipeline.py` → `load_pipeline()` / `predict_new_records()` |
-| `models/<task>_pipeline.versions.json` | the library versions the pipeline was saved with; `load_pipeline()` warns when the installed ones differ |
-
-`results/`, `models/` and `predictions.csv` are generated and git-ignored.
-
-### Predicting new data (`predict.py`)
-
-```bash
-python predict.py <input.csv> [output.csv] [--task classification|regression|both] [--config config.yaml]
-```
-
-It loads the pipelines saved by `python main.py` and predicts a CSV with the columns of test.csv (original Portuguese or English names; no target needed). There is no training. Every row goes through the same stateless cleaning as training: placeholder tokens → `NaN`, schema checks, consistency rules and the customer-table join. Then the saved pipeline fills the gaps with what it learned in training (frozen customer history, imputers) and encodes categories never seen in training. **No row is dropped, not even a duplicate.** The output has one row per input row, in the input's order:
-
-| Column | Content |
-|---|---|
-| `ID` | the purchase id, as in the input |
-| `repeat_probability` | probability that the customer buys again within 90 days |
-| `repeat_purchase_90d` | that prediction at threshold 0.5 (0/1, as in the Kaggle file) |
-| `spend_next_90d` | predicted spend in the next 90 days **if** the customer returns, in euros (the regression only learned from returning customers) |
-
-`data/examples/new_purchases.csv` holds 20 test.csv purchases made messy on purpose: placeholder tokens, a blank value, an unseen and an invalid category label, a customer with no history, the `1000000000` placeholder and the same purchase twice. It gives 20 predictions. `predict.py` stops with a clear message naming every missing column when the input lacks one the model needs. It also warns when the installed library versions differ from the saved ones. Only load `.joblib` files you trust: loading one can run code.
-
-### Configuration
-
-Every rule and modelling choice lives in [`config.yaml`](config.yaml), with comments pointing to the notebook section that justifies it.
-
-| To… | Edit |
-|---|---|
-| change the model | `<task>.model.type` and `params` (dummy, logistic_regression / ridge, knn, svm, decision_tree, random_forest, extra_trees, gradient_boosting, hist_gradient_boosting, xgboost; classification also supports oblique_tree, oblique_random_forest, blend_lr_et, blend_lr_svm_et) |
-| enable tuning | `<task>.tuning.enabled: true` (search spaces in `<task>.tuning.search_spaces`) |
-| change the metrics | `<task>.metrics`, `<task>.selection_metric` |
-| change the recipe | `<task>.preprocessing` or the shared `preprocessing` section (encoder, scaler, imputation, `exclude_features`, `selection`) |
-| change the numeric imputer | `imputation.numeric_strategy`: median \| mean \| constant \| knn \| iterative \| random_forest; `categorical_helpers: true` lets knn / iterative / random_forest also see the categories; `n_imputations: 5` (iterative only) trains 5 pipelines on drawn datasets and averages them. The imputer is shown on the scoreboard |
-| final classification | `python finalize_classification.py --run-dir <archive>`; keep both holdout flags false for normal runs |
-| report on the historical holdout after selection | `test_set.evaluate: true` |
-| train delivery models on all eligible labels | `--refit-on-all-rows` or `test_set.refit_on_all_rows: true` |
-| change the explanations | `explain` (rows, background, repeats, LIME seeds, purchases to explain, groups of correlated columns) |
-
-### Classification protocol update — Blocks A and B (2026-12-06)
-
-The classification registry now implements `oblique_tree` as
-`SparseRandomProjection → DecisionTreeClassifier`, and `oblique_random_forest`
-as `BaggingClassifier` over independently seeded copies of that pipeline.
-Both are placed after the unchanged shared preprocessing, so projection matrices
-are fitted inside each training fold. This is the classroom-style construction,
-not the node-wise SPORF algorithm of [Tomita et al. (2020), *Sparse Projection
-Oblique Randomer Forests*, JMLR 21(104), 1–39](https://www.jmlr.org/papers/v21/18-664.html).
-No `treeple` dependency is required. Previous treeple scores and submissions are
-historical and must not be attributed to these models.
-
-The common development protocol is 5 expanding-window folds, a 90-day gap,
-20 Optuna trials per outer fold and 40 final trials. Optuna maximises ROC-AUC
-(log-loss is also available), while the selection metric is F1. Brier and
-log-loss are reported as positive errors. Balanced class weights have been
-removed from the production search spaces; historical notebook ablations remain
-as evidence, not as the final configuration. Block B selects fold-specific thresholds on recent inner OOF predictions and a separate deployment threshold on recent outer OOF predictions. The experimental root threshold 0.5 is provisional; the archived frozen run configuration is authoritative for deployment. The finalisation command copies it verbatim to `config_classification_final.yaml` in the final deployment folder.
-
-`results/runs.csv` retains historical rows; new classification rows carry
-`protocol=projection_v2_nested_f1` and the printed scoreboard filters to
-that protocol. Filter on the protocol for comparisons, and use the archived
-config and run identifier to recover the exact model. `submission.csv` always
-represents the latest run. Both holdout flags are disabled for experiments.
-
----
+| [00 · Exploration](notebooks/00_data_exploration.ipynb) | Which data problems, time patterns and noise checks affected the models? |
+| [01 · Cleaning](notebooks/01_data_cleaning.ipynb) | Which identities and limits support a correction? |
+| [02 · Customer table](notebooks/02_customer_table.ipynb) | Which fields were available at purchase time? |
+| [03 · Missing values](notebooks/03_missing_values.ipynb) | When can we recover a value and when must we estimate it? |
+| [04 · Outliers](notebooks/04_outlier_detection.ipynb) | Which extremes are valid purchases? |
+| [05 · Preprocessing](notebooks/05_pipeline_and_models.ipynb) | How do encoding, scaling and transformations interact? |
+| [06 · Features](notebooks/06_feature_engineering_selection.ipynb) | Which candidates survived the comparisons for each task? |
+| [07 · Classification](notebooks/07_classification_modelling.ipynb) | How did we compare nine candidates, explain predictions and generate the Kaggle file? |
+| [08 · Regression](notebooks/08_regression_modelling.ipynb) | When does the blend improve on the rule and where does it fail? |
+| [09 · Deployment](notebooks/09_missing_values_and_deployment.ipynb) | How do the saved models handle incomplete or unfamiliar purchases? |
+| [10 · Dashboard](notebooks/10_dashboard_export.ipynb) | Which cleaned files feed Power BI? |
+| [11 · Retraining](notebooks/11_time_dependent_checks.ipynb) | What did the historical logistic regression study find? |
 
 ## Repository structure
 
-```text
-ETAI_Project/
-├── main.py              # entry point: python main.py [--task classification|regression]
-├── predict.py           # predicts a CSV of new purchases with the saved models (no training)
-├── replay_classification.py  # replays one archived classifier + its run config on test.csv (threshold checked)
-├── config.yaml          # every rule and choice, in pipeline order
-├── data/                # raw files (never modified), dashboard export, examples/new_purchases.csv for predict.py;
-│                        #   data dictionary in data/README.md
-├── notebooks/           # evidence for every decision, in workflow order (see below)
-├── src/                 # shared code: data loading, cleaning, customer table, customer history,
-│                        #   preprocessing recipe, pipeline, evaluation, tuning, results
-├── classification/      # task-specific: training rows, model registry, metrics and reports
-├── regression/          # task-specific: training rows, model registry, metrics and reports
-├── tests/               # test_pipeline.py: 39 checks (leakage, time order, cleaning, schema, save/load, Kaggle format, …)
-├── docs/                # detailed decision records and experiment evidence
-└── results/, models/    # generated by main.py (git-ignored)
-```
+Shared data preparation, validation, tuning and persistence live in [src](src/). [Classification](classification/) and [regression](regression/) hold task-specific logic. [Tests](tests/) cover the pipeline and prediction interface. [Experiments](experiments/) and [supporting records](docs/README.md) preserve additional comparisons. Generated results and fitted models stay local.
 
-Shared logic is implemented once in `src/`; each task package holds only what differs (training rows, models, metrics). The notebooks import the pipeline's own functions, so the evidence and `main.py` always run the same code.
+## Delivery checklist
 
-### Notebooks
-
-| Notebook | Content |
-|---|---|
-| `00_data_exploration` | dataset overview, data quality, targets, customer behaviour (incl. weekend analysis) and conclusions; start here ([review notes](docs/mines_notebook_review.md)) |
-| `01_data_cleaning` | diagnosis, schema validation, identity and consistency rules, duplicates, locked test set, temporal folds |
-| `02_customer_table` | cleaning and joining `clientes.csv` |
-| `03_missing_values` | missingness diagnostics, exact recoveries, customer-history fill, imputer comparison |
-| `04_outlier_detection` | data errors vs valid extremes; transformations and row removal tested in temporal CV |
-| `05_pipeline_and_models` | preprocessing recipe, encoder × scaler comparison, first model comparison |
-| `06_feature_engineering_selection` | redundancy, relevance, permutation importance, engineered features, feature selection |
-| `07_classification_modelling` | nested F1 comparison, thresholds, calibration, segments, ablations, development OOF campaign and explainability |
-| `08_regression_modelling` | conditional spend: model comparison, business-rule blend, tuning, residuals and spend drivers ([review](docs/regression_notebook_review.md)) |
-| `09_missing_values_and_deployment` | imputers as a setting (median … missForest, categorical helpers, multiple imputation), hidden-value test, saving the model and `predict.py` |
-| `10_dashboard_export` | cleaned purchases and customers for the dashboard |
-| `11_time_dependent_checks` | F1 walk-forward, threshold stability, annual and quarterly results; [historical temporal audit](docs/experiments/11_time_dependent_checks_historical.ipynb) preserves the earlier leakage experiments |
-
----
-
-## Methodology
-
-### Data
-
-| File | Rows | Content |
-|---|---|---|
-| `train.csv` | 6,534 purchases (2015-07 → 2025-02) | predictors and both targets |
-| `test.csv` | 986 purchases (2025-05 → 2026-10) | predictors only; Kaggle predictions |
-| `clientes.csv` | 1,143 customers | customer master data (used by the regression); a snapshot extracted in 2026, after every train.csv purchase |
-
-Each row is one purchase occasion; every predictor is known at the moment of the purchase. 184 of the 206 test customers also appear in train. Column definitions: [`data/README.md`](data/README.md).
-
-### Validation
-
-- **Temporal, never random:** test.csv lies strictly after train.csv, so validation always predicts the future from the past.
-- **Locked test set:** the latest 20 % of purchases (2023-06 → 2025-02), with a 90-day gap before it (classification: 5,024 development / 1,286 test rows; regression: 2,659 / 685).
-- **Cross-validation:** 5 expanding-window folds inside the development set, with the same 90-day gap.
-- **No leakage:** every fitted step (imputers, encoders, scalers, customer history) is refitted inside each fold. A fit's customer history reaches its last training date + 90 days: the gap rows are history (their predictors are known) but never training rows (their labels are not), so each validation block sees the history known at its start, like test.csv.
-- **Retraining cadence (walk-forward):** on the same 1,034 development purchases (2021-10-01–2023-03-18), pre-window-tuned LR with a fixed pre-window threshold of 0.3687814040098383 gives pooled F1 0.7227 (monthly), 0.7223 (quarterly), 0.7237 (six-monthly), and **0.7311 (trained once)** versus always-returns F1 0.6710. One-off training had the highest observed F1 in this retrospective experiment, supporting one model for the Kaggle batch; this is not proof that retraining never helps. [Notebook 11](notebooks/11_time_dependent_checks.ipynb) §1 (AC2 execution, 8 December 2026); [separate test-environment evidence](docs/experiments/block_c_walk_forward.md) is historical.
-- **Decision rule (every comparison):** an option replaces the current or simpler one only with a **real gain**: a better mean on the same folds **and** a Nadeau–Bengio corrected paired t-test p < 0.05 (the variance is inflated because expanding folds share training rows; still approximate for temporal folds). Otherwise the simpler option stays; p > 0.05 is not proof of equality. Model selection: `classification.selection.select_model` over a predeclared simplicity order ([evaluation corrections §9](docs/evaluation_corrections.md)). Older preprocessing comparisons were descriptive.
-
-### Preprocessing
-
-| Kind of step | Examples | Runs on |
-|---|---|---|
-| **Stateless rules** (nothing learned) | placeholder tokens → `NaN`, schema validation, invalid values → `NaN`, consistency rules, exact recovery from identities, structural zeros + flags | train.csv, test.csv and any new record |
-| **Customer history** | gaps filled from the same customer's strictly earlier purchases | inside the pipeline, frozen per fit at the validation start |
-| **Training-row decisions** | 65 almost-empty rows removed (6,534 → 6,469); no duplicates found | training file only |
-| **Fitted steps** | row-bounded median imputation, missing indicator, target encoding, scaling | inside the pipeline, training rows only |
-
-Key decisions:
-
-- **Recover before imputing:** 762 values are recomputed exactly from identities (e.g. mean purchase value = total spend / purchase count) instead of being estimated.
-- **Structural vs unknown:** history statistics that cannot exist (e.g. gap days on a first purchase) are set to 0 and flagged (`is_first_purchase`, `has_gap_history`).
-- **Impossible values:** 24 consistency rules; inflated values (e.g. a previous maximum above total spend) are set to missing and imputed within the row's own limits.
-- **Outliers:** plausible extremes are kept; no statistical deletion, capping or log transform gave a consistent gain.
-- **Features:** redundant sums, noise and identifiers removed; columns without signal excluded per task. Final model inputs: **30 columns** for classification, **39** for regression (adds date parts and customer-table geography), including `active_windows` in both tasks.
-
-Full details, with counts and evidence for every rule: [preprocessing reference](docs/preprocessing_reference.md). Rationale and evidence status of each choice: [decision register](docs/preprocessing_decisions.md). Protocol corrections of 2026-11-15 and 2026-12-02: [evaluation corrections](docs/evaluation_corrections.md). Controlled experiments: [recipe comparisons](docs/recipe_comparisons.md), [preprocessing experiments](docs/preprocessing_experiments.md).
-
-### Classification modelling
-
-[Notebook 07](notebooks/07_classification_modelling.ipynb) is the current development-only protocol: seven candidates (LR, SVM, oblique tree, RF, ET, oblique RF and LR+SVM+ET), identical preprocessing, nested temporal ROC-AUC tuning (20 per outer fold), and F1 thresholds selected on the latest 18 months of inner OOF predictions. It reports fold dates, always-returns F1, Brier, calibration and segment diagnostics; comparison uses an approximate corrected paired t-test and a predeclared one-SE simplicity order. The selected candidate receives 40 final trials; its deployment threshold is selected from recent outer OOF rows. The completed run selected logistic regression, with the highest mean F1 (0.7392) and the simplest model within the one-SE band (cutoff 0.7276). Corrected p-values do not establish superiority of another candidate. The historical accuracy/F1 experiments are archived in [historical notebook](docs/experiments/07_classification_modelling_historical.ipynb); do not rerun its holdout analyses. Balanced class weights are excluded because the historical marginal gain did not justify underpredicting returners; thresholds control the operating point. Campaign curves, threshold sweeps and gains use saved outer development OOF predictions. SHAP uses permutation explanations for LR, SVM and both oblique estimators on fold-local transformed features; LIME uses the selected model with fold-training backgrounds. The SVM callable retains its fitted sigmoid calibration. Explanations and business scenarios are descriptive, not causal. Sections 8–10 completed in AC2: the selected LR models reproduce their archived OOF probabilities, and LIME explains 15 profiles with variable local fidelity. The reconstructed SVM folds 3 and 5 changed no decisions; reconstructed oblique-tree fold 3 differed by up to 0.419206 probability and changed 77/837 decisions. Its SHAP values explain that refit, not the original OOF estimator. No archived comparison scores were replaced. No locked-test charts are produced. F1 is the Kaggle metric (confirmed). The 7 December selection used the one-SE rule; under the current decision rule the choice is the same, because logistic regression had the highest mean F1 (the smallest corrected p against it was 0.21). Its learned threshold was later replaced by a fixed 0.5 (see Results).
-
-Run `python main.py --task classification` for one configured candidate. It saves fold-specific decisions and `frozen_config.yaml` in the run folder. The latter fixes the exact model parameters and threshold; keep both holdout flags false during experimentation. The CLI refuses locked-test evaluation while tuning or threshold optimization is enabled. `untuned` in the CLI scoreboard is the original configured-threshold baseline, not a threshold-matched estimate of the tuning gain. For this completed run use the dedicated finalisation command below, not another experimental `main.py` run. It does not repeat CV or Optuna. The locked test was examined historically and is not an untouched independent check. `predict.py` uses the saved model and matching frozen config (no retraining).
-
-### Automated classification explainability — Block E
-
-`python main.py --task classification` now optionally runs permutation SHAP and LIME
-**after** saving the model, scores and submission. No new classifier fit or tuning is
-performed for explanations. Enable or disable it within the existing classification
-block (do not duplicate or replace that block):
-
-```yaml
-explainability:
-  enabled: true
-  shap: true
-  lime: true
-  background_samples: 24
-  explain_samples_per_fold: 6
-  shap_permutations: 5
-  lime_samples_per_fold: 3
-  lime_background_samples: 512
-  lime_num_samples: 1500
-  random_state: 42
-```
-
-This works with fixed or recent-OOF thresholds and with/without tuning. Regression
-and the default shared CV API are unchanged. Only the exact original outer-fold
-estimators, not reconstructed models, are used; archived probabilities, thresholds
-and binary decisions are checked before explaining. Background rows belong to the
-same fold's training period; explained rows are outer validation rows from the
-**development set**, never the locked test or test.csv. For ensembles, the full
-weighted soft vote is explained in member-specific transformed coordinates;
-SVM uses its calibrated probability. Projected trees are explained before their
-random projection. Feature names come from the fitted preprocessing/selection
-steps when available; unknown transformed coordinates are explicitly labelled.
-Perturbations may be synthetic; the results are descriptive rather than causal.
-
-For each enabled run, `results/classification_<model>_<run>/` contains:
-
-- `explainability_models/`: original `fold_1.joblib` … `fold_5.joblib`, `oof.csv`,
-  and `development.sha256` (keep these local, as estimators can contain training history).
-- `explainability/`: `status.json`, `shap_values.csv`, `shap_importance.csv`,
-  `shap_summary.png`, `shap_beeswarm.png`, `lime_profiles.csv`,
-  `lime_explanations.csv`, `lime_profiles/*.png`, and a scope/limitations README,
-  according to the enabled methods. The contribution plot uses within-feature
-  ranks for colour; SHAP importance includes coverage for variable fold features.
-
-For the default five folds, the settings request up to 30 SHAP and 15 LIME
-observations. Set `enabled: false` for rapid model sweeps. SHAP/LIME are already
-listed in requirements.txt; missing dependencies cause an explicit error and
-`status.json` records failure, but previously saved models and predictions remain.
-To regenerate explanations without refitting, use the actual run directory:
-
-```bash
-python explain_classification.py --run-dir results/classification_<model>_<run>
-```
-
-Optional `--shap-only` or `--lime-only` recomputes only that method; status describes
-the latest requested methods, and previously generated outputs for the other method
-are retained. Replay checks development data identity, fold positions and original
-OOF predictions; do not reuse an old archive after preprocessing changes.
-
-The automated step applies to `main.py` classification runs, not `predict.py`
-or `finalize_classification.py` (which reads the archive of one chosen run; see Block D). Notebook 07 still performs comparative
-explainability and business diagnostics; Block E is the one-model CLI counterpart.
-The current selection is provisional until the shared preprocessing is frozen.
-Keep both test_set flags false during all experiments. Only then select the
-model and adapt the finalisation workflow to the new validated archive.
-
-### Final classification deployment — Block D
-
-**Provisional selection:** do not run the holdout evaluation while the group is still changing preprocessing.
-
-The finalisation reads one archived run: notebook 07's (`results/nb07_projection_v2_<run>/`) or `main.py`'s (`results/classification_<model>_<run>/`, same layout). Nothing about the run (name, threshold, parameters, row counts, scores) is hard-coded; everything comes from its `frozen_config.yaml` and is checked against the archive. From the project root:
-
-```bash
-python finalize_classification.py --run-dir results/classification_logistic_regression_<run> --check-only
-python finalize_classification.py --run-dir results/classification_logistic_regression_<run>
-```
-
-The check-only command verifies the selected model, the parameters against the best final trial (or, for a run with tuning off, that the model is the configured one with no frozen parameters), the threshold (recomputed from the archived OOF predictions with the run's threshold policy), the comparison against the fold scores, and the development folds, without fitting or scoring the holdout. It passes on run `20261209_094407_981322`. Run the final command only once the recipe is decided, on the run of the chosen recipe. The final command fits on 5,024 development rows, scores the 1,286 locked rows once, then refits the unchanged pipeline on every eligible labelled row: development, gap and locked-test rows, the same rows as `main.py --refit-on-all-rows` (the 6,310 of the earlier rule plus the gap rows). It generates the 986 Kaggle binary predictions in sample-submission ID order. It never uses the locked score for decisions. An exclusive local marker prevents repeating the locked evaluation for that archive; if interrupted after the marker is created, inspect the saved files rather than deleting the marker or rerunning blindly.
-
-Outputs are under the run's `final_deployment/` directory: `locked_test_metrics.csv`, `final_comparison.csv`, `classification_pipeline.joblib`, `config_classification_final.yaml`, `submission.csv`, `manifest.json`, and `final_report.md`. The config is a verbatim copy of the archived frozen config; the root experiment config remains unchanged (including regression settings). The command writes the tracked [final classification report](docs/experiments/final_classification.md). In notebook 07, execute only §12 to display the final table. It contains one locked-test row and never recomputes holdout scores. Upload that directory's **submission.csv**, not the generic latest-run file. Kaggle's official score is not available locally.
-
-### Explanations of the final model (week 14)
-
-`main.py` explains the saved model, the logistic regression refit on all 5,024 development rows (`src/explain.py`, settings in `config.yaml → explain`, outputs in `results/explain_<run>/`). Explanations describe what the model uses, not causes. Numbers below: run `20261209_094407_981322` (current recipe; rerun after the recipe decision).
-
-- **Permutation importance**: how much F1 drops when one original column is shuffled in the validation rows of each temporal fold (the pipeline is refit on each fold's training rows). **Top 3: `prior_purchase_count` (−0.023 F1), `purchase_count_90d` (−0.018), `total_tax` (−0.018).**
-- **SHAP** (probability units, 1,000 rows, 100 background rows; additivity error 2e-10): **top 3 by mean |SHAP|: `purchase_count_90d`, `purchase_count_365d`, `spend_365d`.**
-- The two rankings differ because the recent-activity columns are strongly correlated: shuffling one of them costs little while the others still carry the information, but SHAP shares the effect among them. Shuffled together, the recent purchase counts cost −0.034 F1, the largest effect of all. The message is the same: **a customer who bought often and recently is likely to buy again.**
-
-Two purchases, in plain words (SHAP starts from the average probability, 0.56; LIME checks it with a local linear model):
-
-- **Purchase 10006410 → 93 % chance of a repurchase (predicted yes).** This customer bought 14 times in the last year, spent about €16,700 in it, has 28 earlier purchases and once bought for €9,300. Each of these raises the probability; the year's purchase count alone adds about 12 points. LIME names the same three drivers with every seed (fidelity R² 0.40).
-- **Purchase 10005696 → 31 % (predicted no).** No purchase in the previous 90 days or year, no spend in the last year, and no repeat-gap history: each lowers the probability by 4–8 points. A large discount on this purchase pushes it up a little (+6 points) but not enough. LIME agrees on the main drivers but its third feature changes with the seed (fidelity R² 0.22), so treat that local explanation as rough.
-
-### Time-dependent data
-
-Every split, fill, feature and label is checked with one question: **at the moment of the prediction, could we have known this?** ([notebook 11](notebooks/11_time_dependent_checks.ipynb)).
-
-**Red-flag rule:** a sudden jump in score after a new feature or fix is not kept until it passes that question. For example, adding a customer's purchase count over the *whole* file (later purchases included) gains +0.022 ROC-AUC. That is more than any honest change tried, and it is a leak. Its honest version, `prior_purchase_count`, is already in the model.
-
-| Checklist | Where |
-|---|---|
-| Time-ordered folds, never shuffled; 90-day gap counted in **days** | `temporal_folds`, `walk_forward_folds`, `test_set.gap_days` |
-| The gap rows are history for features, not training rows | `customer_history.lookahead_days` |
-| Validation blocks as long as the retraining interval when the cadence matters | `walk_forward` |
-| Every learned step inside the `Pipeline`; no internal split that leaks validation labels | `build_pipeline` (target-encoder cross-fitting audited: not a time leak) |
-| Fills and per-customer features look only backwards | `CustomerHistoryFiller`, `prior_*` columns |
-| Past labels only once known (purchase date + 90 days before the row) | `PastLabelFeatures` (off: no gain) |
-| Master data is a snapshot: each field must be knowable on the purchase date | registration year consistent; profile completeness unrelated to future activity; geography assumed stable |
-| A leak can also *lower* a score (train/serve mismatch) | [Historical audit §7](docs/experiments/11_time_dependent_checks_historical.ipynb) |
-
-**Limitation:** the feature exclusions were chosen in notebook 06 with statistics over the whole development set. For classification, selection learned inside the CV reproduces their gain. For regression it does not: the fixed lists are €3.3 RMSE better than no exclusions, and in-CV selectors are not. Read that small gain as an upper bound; the locked test set has already been examined in notebook 07 and is not an independent unbiased check; use development-only temporal validation for further decisions.
-
----
-
-## Open items
-
-- Classification recipe decided on 2026-12-10 (branch integration): target + minmax + `log1p`. Rerun `python main.py --task classification` and the threshold experiment, run `python finalize_classification.py --run-dir <that run>` once, and submit its `final_deployment/submission.csv`.
-- Regression: the configured model is histogram gradient boosting blended 50/50 with the business rule (notebook 08, `docs/experiments/regression_20261209/`). Addressing its error pattern (low spend over-predicted, top band under-predicted) remains open.
-- Notebook numbering applied (2026-12-10). Merge the branches into `main` in this order: `data-preprocessing` → `classification-modelling` → `missing-values-deployment` → `regression-modelling` → `data-exploration`; each branch already contains the one before it, so every merge is conflict-free (see [`TODO.md`](TODO.md)).
-
+1. Reproduce the two quick-start commands in a clean environment on each platform. The macOS run is still pending.
+2. Compare IDs and predictions in `results/replayed/classification.csv` with `results/predictions/submission.csv` and notebook 07, section 7.
+3. Select one matching competition entry. Keep the historical holdout report separate from the delivery files.

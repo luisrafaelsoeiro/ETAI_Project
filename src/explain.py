@@ -429,7 +429,7 @@ def explain_global(fitted, X, y, folds, explain_config: dict, preprocessing_conf
                    + "\n".join(f"  {name:<28s} {row['importance']:+.4f} ± {row['std']:.4f}   (columns: "
                                f"{', '.join(explain_config['groups'][name])})" for name, row in groups.iterrows())
                    + "\n")
-    return report + f"Plots and tables: {out_dir} (rankings.png: both rankings side by side)\n"
+    return report + f"Plots and tables: {os.path.relpath(out_dir)} (rankings.png: both rankings side by side)\n"
 
 
 def explain_rows(fitted, X, rows: pd.DataFrame, explain_config: dict, preprocessing_config: dict, out_dir,
@@ -506,7 +506,7 @@ def explain_rows(fitted, X, rows: pd.DataFrame, explain_config: dict, preprocess
             _attempt(failures, "shap_lime_plot", lambda: plot_person(
                 row_id, probabilities[i], explanation.base_values[i], shap_part[1], shap_part[2], lime,
                 os.path.join(out_dir, f"person_{row_id}.png")))
-    return report + f"\nPlots: {out_dir} (person_<id>.png: SHAP and LIME side by side)\n"
+    return report + f"\nPlots: {os.path.relpath(out_dir)} (person_<id>.png: SHAP and LIME side by side)\n"
 
 
 def explain_final_model(fitted, X, y, folds, ids, explain_config: dict, preprocessing_config: dict, metric: str,
