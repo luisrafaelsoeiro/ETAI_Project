@@ -78,7 +78,7 @@ def validation_summary(data: dict) -> str:
 
 
 def run_task(config: dict, task: str, run: str) -> pd.DataFrame:
-    experiment_config = config                     # as loaded: archived for finalize_classification.py
+    experiment_config = config                     # as loaded: archived for scripts/finalize_classification.py
     task_cfg, package = config[task], get_task(task)
     if task == "classification":
         # Work on a private configuration snapshot; reports include effective defaults.
@@ -147,7 +147,7 @@ def run_task(config: dict, task: str, run: str) -> pd.DataFrame:
     nested_oof = None
     threshold_mode = task_cfg.get("threshold_policy", {}).get("mode", "fixed")
     # Classification with tuning or a learned threshold: the nested protocol of notebook 07
-    # (`evaluate_candidate`), which also writes the frozen archive finalize_classification.py reads.
+    # (`evaluate_candidate`), which also writes the frozen archive scripts/finalize_classification.py reads.
     if (task == "classification" and model_cfg["type"] != "dummy"
             and (threshold_mode != "fixed" or tuning.get("enabled", False))):
         if config["test_set"].get("evaluate", False):
@@ -294,7 +294,7 @@ def run_task(config: dict, task: str, run: str) -> pd.DataFrame:
     run_dir.mkdir(parents=True, exist_ok=True)
     final_scores.to_csv(run_dir / "fold_scores.csv")
     if nested_oof is not None:
-        # The layout finalize_classification.py reads (the same as notebook 07's archive).
+        # The layout scripts/finalize_classification.py reads (the same as notebook 07's archive).
         from classification.selection import comparison_table
         kind = model_cfg["type"]
         nested_oof.to_csv(run_dir / f"{kind}_oof.csv", index=False)
@@ -306,7 +306,7 @@ def run_task(config: dict, task: str, run: str) -> pd.DataFrame:
             yaml.safe_dump(experiment_config, file, sort_keys=False)
         frozen_config = deepcopy(config)
         # The holdout flags are options of this run, not of the frozen experiment:
-        # finalize_classification.py requires both false.
+        # scripts/finalize_classification.py requires both false.
         frozen_config["test_set"]["evaluate"] = frozen_config["test_set"]["refit_on_all_rows"] = False
         frozen_task = frozen_config["classification"]
         frozen_task["threshold_policy"]["mode"] = "fixed"

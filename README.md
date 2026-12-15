@@ -124,16 +124,16 @@ To open it on another computer, point both sources at your copy of the repositor
 ├── predict.py                   # entry point: predict a CSV (batch or one purchase) without retraining
 ├── config.yaml                  # every setting that can change without editing code
 ├── requirements.txt             # pinned direct dependencies (requirements-lock.txt: full freeze)
-├── finalize_classification.py   # utility: check a frozen classification run and report the holdout once
-├── replay_classification.py     # utility: predict test.csv with a saved classifier and its run config
-├── explain_classification.py    # utility: regenerate explanations from a main.py run, without training
-├── conditional_spend.py         # study: exploratory regression comparison (notebook 08)
-├── noise_control.py             # study: random-noise negative control (notebook 00)
 ├── src/                         # shared by both tasks: loading, cleaning, history, preprocessing,
 │                                #   pipeline, evaluation, tuning, results, explanations
 ├── classification/              # task 1 (return within 90 days?): model, evaluation, selection studies
 ├── regression/                  # task 2 (spend if the customer returns): model, evaluation, challengers
-├── experiments/                 # development-only studies, independent of the delivery pipeline
+├── scripts/                     # utilities, run with python -m scripts.<name>:
+│                                #   finalize_classification (check a frozen run, report the holdout once),
+│                                #   replay_classification (predict test.csv with a saved classifier),
+│                                #   explain_classification (regenerate explanations without training)
+├── experiments/                 # development-only studies, run with python -m experiments.<name>
+│                                #   (e.g. conditional_spend for notebook 08, noise_control for notebook 00)
 ├── tests/                       # checks for the pipeline, leakage and prediction interface (docs/running.md)
 ├── notebooks/                   # 00–11, the reasoning behind each decision (see Notebooks)
 ├── docs/                        # methods, decision records and experiment results (docs/experiments/)

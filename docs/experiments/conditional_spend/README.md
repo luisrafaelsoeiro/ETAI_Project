@@ -1,6 +1,6 @@
 # Seasonal adjustment for conditional spend
 
-Run `python conditional_spend.py` from the repository root with the project requirements. Tested on Windows with Python 3.11.2, scikit-learn 1.7.2, pandas 3.1.2, NumPy 2.4.6 and SciPy 1.17.1. OMP_NUM_THREADS was 2, MKL_NUM_THREADS and OPENBLAS_NUM_THREADS were 1. No deployment configuration changes are needed.
+Run `python -m experiments.conditional_spend` from the repository root with the project requirements. Tested on Windows with Python 3.11.2, scikit-learn 1.7.2, pandas 3.1.2, NumPy 2.4.6 and SciPy 1.17.1. OMP_NUM_THREADS was 2, MKL_NUM_THREADS and OPENBLAS_NUM_THREADS were 1. No deployment configuration changes are needed.
 
 ## Question and design
 

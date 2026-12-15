@@ -38,7 +38,7 @@ Two purchases, in plain words (SHAP starts from the average probability, 0.57; L
 
 ## Does `random_noise` carry information?
 
-The brief asks whether `random_noise` is useful. Its correlations with the targets are close to zero (−0.012 with a return, 0.002 with the spend of returners, on train.csv), and inside both final models (`python noise_control.py`; [notebook 00](../notebooks/00_data_exploration.ipynb) §6.7.1, same temporal folds and per-fold hyperparameters) it behaves like a column of random numbers:
+The brief asks whether `random_noise` is useful. Its correlations with the targets are close to zero (−0.012 with a return, 0.002 with the spend of returners, on train.csv), and inside both final models (`python -m experiments.noise_control`; [notebook 00](../notebooks/00_data_exploration.ipynb) §6.7.1, same temporal folds and per-fold hyperparameters) it behaves like a column of random numbers:
 
 | Development metric | Without | With `random_noise` | Folds better, corrected p | Pure-noise columns at least as good (of 50) |
 |---|---:|---:|---|---:|

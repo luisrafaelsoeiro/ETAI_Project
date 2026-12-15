@@ -13,7 +13,7 @@ independent standard normal draw, seed 1000 + k): the same number of inputs as `
 the forest change in the same way. The controls give a reference distribution for "adding a column of pure noise".
 Classification controls use seed 42 only (one forest per control and fold), to keep the cost reasonable.
 
-    python noise_control.py [--controls 50] [--jobs 4]
+    python -m experiments.noise_control [--controls 50] [--jobs 4]
 
 Writes docs/experiments/random_noise_20261213/{classification,regression}_folds.csv and summary.csv.
 Adapted from an exploratory study by a team member (13 December 2026).
@@ -35,7 +35,7 @@ from regression.model import build_model
 from src.evaluate import corrected_ttest, temporal_folds
 from src.pipeline import build_pipeline, prepare_task_data
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 STUDY = ROOT / "docs" / "experiments" / "gap_bounds_20261213"
 OUT = ROOT / "docs" / "experiments" / "random_noise_20261213"
 NAME = "random_noise"

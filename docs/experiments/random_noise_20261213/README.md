@@ -1,6 +1,6 @@
 # `random_noise` as a negative control (13 December 2026)
 
-Produced by `python noise_control.py` (defaults: 50 controls), on development rows only; the locked holdout and test.csv are not read. Shown in notebook 00, section 6.7.1.
+Produced by `python -m experiments.noise_control` (defaults: 50 controls), on development rows only; the locked holdout and test.csv are not read. Shown in notebook 00, section 6.7.1.
 
 - `regression_folds.csv`, `classification_folds.csv`: one row per task, seed, fold and arm. `primary`/`secondary` are F1/ROC-AUC (classification, threshold 0.5) and RMSE/MAE in euros (regression). Arms: `base` (configured inputs), `observed` (+ `random_noise`), `control_01`–`control_50` (the column replaced by an N(0, 1) draw with seed 1000 + k; classification seed 42 only).
 - `summary.csv`: means, folds better, corrected p (Nadeau–Bengio, `src/evaluate.corrected_ttest`, observed vs base, seeds averaged within folds) and the position of `random_noise` among the controls (seed 42).

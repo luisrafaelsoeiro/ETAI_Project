@@ -51,7 +51,7 @@ non-return). A new purchase uses the same columns as `test.csv`.
 
 ## Files written by training
 
-For each task, `main.py` loads and validates the data, cleans it, sets the locked test set aside, cross-validates the configured pipeline against a dummy baseline, optionally tunes it (Optuna + nested CV; for classification the notebook 07 protocol, archived in `results/classification_<model>_<run>/`, which `finalize_classification.py` can read for the historical-holdout report), refits it, saves it, writes the test.csv predictions and then, for classification, explains it: the saved model in `results/explain_<run>/` (SHAP and LIME in-sample, permutation importance on fold models) and the fold models out of fold in `results/classification_<model>_<run>/explainability/`. An explanation failure only warns. `test_set.evaluate: true` reports the chosen models on the historical holdout (already observed by earlier runs); for delivery, `--refit-on-all-rows` refits on every eligible labelled purchase, including gap rows.
+For each task, `main.py` loads and validates the data, cleans it, sets the locked test set aside, cross-validates the configured pipeline against a dummy baseline, optionally tunes it (Optuna + nested CV; for classification the notebook 07 protocol, archived in `results/classification_<model>_<run>/`, which `scripts/finalize_classification.py` can read for the historical-holdout report), refits it, saves it, writes the test.csv predictions and then, for classification, explains it: the saved model in `results/explain_<run>/` (SHAP and LIME in-sample, permutation importance on fold models) and the fold models out of fold in `results/classification_<model>_<run>/explainability/`. An explanation failure only warns. `test_set.evaluate: true` reports the chosen models on the historical holdout (already observed by earlier runs); for delivery, `--refit-on-all-rows` refits on every eligible labelled purchase, including gap rows.
 
 | Output (git-ignored) | Content |
 |---|---|
@@ -95,7 +95,7 @@ Every rule and modelling choice lives in [`config.yaml`](../config.yaml), with c
 | change the recipe | `<task>.preprocessing` or the shared `preprocessing` section (encoder, scaler, imputation, `exclude_features`, `selection`) |
 | change the numeric imputer | `imputation.numeric_strategy`: median \| mean \| constant \| knn \| iterative \| random_forest; `categorical_helpers: true` lets knn / iterative / random_forest also see the categories; `n_imputations: 5` (iterative only) trains 5 pipelines on drawn datasets and averages them. The imputer is shown on the scoreboard |
 | deliver the final models | `python main.py --refit-on-all-rows`, then `predict.py` (see the [quick start](../README.md#quick-start)); keep both holdout flags false for normal runs |
-| report the historical holdout once | `python finalize_classification.py --run-dir results/classification_oblique_random_forest_<run>` (report only) |
+| report the historical holdout once | `python -m scripts.finalize_classification --run-dir results/classification_oblique_random_forest_<run>` (report only) |
 | report on the historical holdout after selection | `test_set.evaluate: true` |
 | train delivery models on all eligible labels | `--refit-on-all-rows` or `test_set.refit_on_all_rows: true` |
 | change the explanations | `explain` (rows, background, repeats, LIME seeds, purchases to explain, groups of correlated columns) |
@@ -156,7 +156,7 @@ listed in requirements.txt; missing dependencies cause an explicit error and
 To regenerate explanations without refitting, use the actual run directory:
 
 ```bash
-python explain_classification.py --run-dir results/classification_<model>_<run>
+python -m scripts.explain_classification --run-dir results/classification_<model>_<run>
 ```
 
 Optional `--shap-only` or `--lime-only` recomputes only that method; status describes
@@ -165,7 +165,7 @@ are retained. Replay checks development data identity, fold positions and origin
 OOF predictions; do not reuse an old archive after preprocessing changes.
 
 The automated step applies to `main.py` classification runs, not `predict.py`
-or `finalize_classification.py` (which reads the archive of one chosen run; see the historical holdout section). Notebook 07 shows the final model's OOF diagnostics,
+or `scripts/finalize_classification.py` (which reads the archive of one chosen run; see the historical holdout section). Notebook 07 shows the final model's OOF diagnostics,
 campaign view and SHAP/LIME; the CLI can also explain the saved fold models.
 Keep both test_set flags false during all experiments.
 
@@ -180,8 +180,8 @@ Each alternative changes one preprocessing step. The classifier keeps seed 42, i
 Use the archive that `main.py` wrote under `results/classification_<model>_<run>/`. Substitute the actual directory name below. The first command checks the archive. Run the second only for a historical assessment that has not already been recorded for that run.
 
 ```bash
-python finalize_classification.py --run-dir results/classification_oblique_random_forest_<run> --check-only
-python finalize_classification.py --run-dir results/classification_oblique_random_forest_<run>
+python -m scripts.finalize_classification --run-dir results/classification_oblique_random_forest_<run> --check-only
+python -m scripts.finalize_classification --run-dir results/classification_oblique_random_forest_<run>
 ```
 
 The check verifies the saved model settings, threshold, fold scores and out-of-fold predictions. For a tuned run it also checks the best final trial. An untuned run uses the configured model with empty frozen parameters. Both holdout flags stay false in the frozen archive even when the training command requested a delivery refit.

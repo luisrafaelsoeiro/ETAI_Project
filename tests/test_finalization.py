@@ -14,7 +14,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-import finalize_classification as fc
+from scripts import finalize_classification as fc
 from classification.probability import ThresholdClassifier
 from classification.selection import choose_threshold
 from src.pipeline import save_pipeline
@@ -125,9 +125,9 @@ class FinalizationTests(unittest.TestCase):
                 pd.DataFrame({'validation_f1':[.74]},index=pd.Index([1],name='fold')).to_csv(run/f'{SELECTED}_fold_scores.csv')
                 oof.to_csv(run/f'{SELECTED}_oof.csv',index=False); save_pipeline(fold,run/'selected_fold_1.joblib')
                 with patch.object(fc,'prepare_task_data',return_value=data), patch.object(fc,'temporal_folds',return_value=folds), patch.object(fc.cm,'build_configured_pipeline',return_value=pipe):
-                    with patch.object(sys,'argv',['finalize_classification.py','--run-dir',str(run),'--check-only']): fc.main()
+                    with patch.object(sys,'argv',['scripts/finalize_classification.py','--run-dir',str(run),'--check-only']): fc.main()
                     out=run/'final_deployment'; self.assertFalse(out.exists())
-                    with patch.object(sys,'argv',['finalize_classification.py','--run-dir',str(run)]):
+                    with patch.object(sys,'argv',['scripts/finalize_classification.py','--run-dir',str(run)]):
                         fc.main()
                         with self.assertRaises(FileExistsError): fc.main()
                     self.assertFalse((out/'submission.csv').exists() or (out/'classification_pipeline.joblib').exists(),
@@ -137,7 +137,7 @@ class FinalizationTests(unittest.TestCase):
                     self.assertTrue((out/'manifest.json').exists())
                     # a comparison that disagrees with its own fold scores is rejected
                     pd.DataFrame({'validation_f1':[.70]},index=pd.Index([1],name='fold')).to_csv(run/f'{SELECTED}_fold_scores.csv')
-                    with patch.object(sys,'argv',['finalize_classification.py','--run-dir',str(run),'--check-only']):
+                    with patch.object(sys,'argv',['scripts/finalize_classification.py','--run-dir',str(run),'--check-only']):
                         with self.assertRaises(ValueError): fc.main()
             finally: os.chdir(prev)
 

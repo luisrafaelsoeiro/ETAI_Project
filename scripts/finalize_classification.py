@@ -1,6 +1,6 @@
 """Check a frozen classification run and report its historical holdout once.
 
-    python finalize_classification.py --run-dir results/<run> [--check-only]
+    python -m scripts.finalize_classification --run-dir results/<run> [--check-only]
 
 The archive contains both configurations, fold models, out-of-fold predictions,
 a comparison table and, for tuned runs, the Optuna trials. The check verifies

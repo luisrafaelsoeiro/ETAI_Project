@@ -1,6 +1,6 @@
 """Predict test.csv with a saved classifier and its matching run config; never fit.
 
-python replay_classification.py --model models/classification_...joblib --config results/.../config.yaml --output results/predictions/replayed.csv
+python -m scripts.replay_classification --model models/classification_...joblib --config results/.../config.yaml --output results/predictions/replayed.csv
 """
 import argparse
 from pathlib import Path
