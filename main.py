@@ -33,7 +33,7 @@ from src.evaluate import (
 from src.pipeline import (
     build_pipeline, imputer_label, load_pipeline, predict_new_records, prepare_task_data, save_pipeline,
 )
-from src.results import save_conditional_spend, save_predictions, record_scoreboard, save_run
+from src.results import save_conditional_spend, save_predictions, archive_run, record_scoreboard, save_run
 from src.tasks import TASKS, get_task
 from src.tuning import inner_temporal_folds, nested_cross_validate, nested_cv_report, tune_pipeline, tuning_report
 
@@ -260,38 +260,9 @@ def run_task(config: dict, task: str, run: str) -> pd.DataFrame:
     copy2(model_path, models_dir / f"{task}_pipeline.joblib")
     if task == "classification":
         copy2(predictions_path, predictions_dir / "submission.csv")
-    run_dir = Path(output.get("results_dir", "results")) / f"{task}_{model_cfg['type']}_{run}"
-    run_dir.mkdir(parents=True, exist_ok=True)
-    final_scores.to_csv(run_dir / "fold_scores.csv")
-    if nested_oof is not None:
-        # The layout scripts/finalize_classification.py reads (the same as notebook 07's archive).
-        from classification.selection import comparison_table
-        kind = model_cfg["type"]
-        nested_oof.to_csv(run_dir / f"{kind}_oof.csv", index=False)
-        final_scores.to_csv(run_dir / f"{kind}_fold_scores.csv")
-        comparison_table({kind: (final_scores, nested_oof, fold_models)}, reference=kind).to_csv(run_dir / "comparison.csv")
-        for i, fold_model in enumerate(fold_models, start=1):
-            save_pipeline(fold_model, run_dir / f"selected_fold_{i}.joblib")
-        with open(run_dir / "experiment_config.yaml", "w", encoding="utf-8") as file:
-            yaml.safe_dump(experiment_config, file, sort_keys=False)
-        frozen_config = deepcopy(config)
-        # The holdout flags are options of this run, not of the frozen experiment:
-        # scripts/finalize_classification.py requires both false.
-        frozen_config["test_set"]["evaluate"] = frozen_config["test_set"]["refit_on_all_rows"] = False
-        frozen_task = frozen_config["classification"]
-        frozen_task["threshold_policy"]["mode"] = "fixed"
-        frozen_task["tuning"]["enabled"] = False
-        frozen_task["frozen_model_type"] = model_cfg["type"]
-        frozen_task["frozen_params"] = study.best_params if study is not None else {}
-        frozen_task["experiment_protocol"] = "projection_v2_frozen_deployment"
-        with open(run_dir / "frozen_config.yaml", "w", encoding="utf-8") as file:
-            yaml.safe_dump(frozen_config, file, sort_keys=False)
-    if study is not None:
-        study.trials_dataframe().to_csv(run_dir / "final_optuna_trials.csv", index=False)
-        with open(run_dir / "best_params.yaml", "w", encoding="utf-8") as file:
-            yaml.safe_dump(study.best_params, file, sort_keys=False)
-    with open(run_dir / "config.yaml", "w", encoding="utf-8") as file:
-        yaml.safe_dump(config, file, sort_keys=False)
+    run_dir = archive_run(
+        config, task, run, final_scores, study, experiment_config=experiment_config,
+        nested_oof=nested_oof, fold_models=fold_models)
     saved = (f"Saved {model_path} (reloaded: identical predictions) and {len(predictions)} test.csv "
              f"predictions to {predictions_path}")
     if task == "classification":

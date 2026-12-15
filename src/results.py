@@ -192,3 +192,47 @@ def record_scoreboard(config, task, run, prep_cfg, final_scores, study, *, floor
              .to_string(index=False, float_format=lambda v: f"{v:.4f}"))
     print(f"\nScoreboard ({task}, best first)\n{board}")
     return f"\nScoreboard ({task}, best first):\n{board}\n"
+
+
+def frozen_config(config, study):
+    """Make a replay configuration without mutating the delivery run."""
+    frozen_config = deepcopy(config)
+    # The holdout flags are options of this run, not of the frozen experiment:
+    # scripts/finalize_classification.py requires both false.
+    frozen_config["test_set"]["evaluate"] = frozen_config["test_set"]["refit_on_all_rows"] = False
+    frozen_task = frozen_config["classification"]
+    frozen_task["threshold_policy"]["mode"] = "fixed"
+    frozen_task["tuning"]["enabled"] = False
+    frozen_task["frozen_model_type"] = frozen_task["model"]["type"]
+    frozen_task["frozen_params"] = study.best_params if study is not None else {}
+    frozen_task["experiment_protocol"] = "projection_v2_frozen_deployment"
+    return frozen_config
+
+
+def archive_run(config, task, run, final_scores, study, *, experiment_config, nested_oof, fold_models):
+    """Store the fold evidence, original settings and effective settings for this run."""
+    output = config.get("output", {})
+    model_cfg = config[task]["model"]
+    run_dir = Path(output.get("results_dir", "results")) / f"{task}_{model_cfg['type']}_{run}"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    final_scores.to_csv(run_dir / "fold_scores.csv")
+    if nested_oof is not None:
+        # The layout scripts/finalize_classification.py reads (the same as notebook 07's archive).
+        from classification.selection import comparison_table
+        kind = model_cfg["type"]
+        nested_oof.to_csv(run_dir / f"{kind}_oof.csv", index=False)
+        final_scores.to_csv(run_dir / f"{kind}_fold_scores.csv")
+        comparison_table({kind: (final_scores, nested_oof, fold_models)}, reference=kind).to_csv(run_dir / "comparison.csv")
+        for i, fold_model in enumerate(fold_models, start=1):
+            save_pipeline(fold_model, run_dir / f"selected_fold_{i}.joblib")
+        with open(run_dir / "experiment_config.yaml", "w", encoding="utf-8") as file:
+            yaml.safe_dump(experiment_config, file, sort_keys=False)
+        with open(run_dir / "frozen_config.yaml", "w", encoding="utf-8") as file:
+            yaml.safe_dump(frozen_config(config, study), file, sort_keys=False)
+    if study is not None:
+        study.trials_dataframe().to_csv(run_dir / "final_optuna_trials.csv", index=False)
+        with open(run_dir / "best_params.yaml", "w", encoding="utf-8") as file:
+            yaml.safe_dump(study.best_params, file, sort_keys=False)
+    with open(run_dir / "config.yaml", "w", encoding="utf-8") as file:
+        yaml.safe_dump(config, file, sort_keys=False)
+    return run_dir
