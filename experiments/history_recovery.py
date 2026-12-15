@@ -91,8 +91,8 @@ def replace(q, m, arm):
 
 def development(task):
     # The original comparison predates the gap limits adopted on 13 December.
-    cfg = variant(yaml.safe_load(Path("config.yaml").read_text(encoding="utf-8")), True, 42)
-    cfg["diagnostics"].pop("gap_bounds", None)
+    archive = Path("docs/experiments/model_comparison_20261212/experiment_config.yaml")
+    cfg = variant(yaml.safe_load(archive.read_text(encoding="utf-8")), True, 42)
     if cfg["test_set"]["evaluate"] or cfg["test_set"]["refit_on_all_rows"]:
         raise ValueError("This study uses development data only")
     data = prepare_task_data(cfg, task)
