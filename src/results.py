@@ -4,12 +4,18 @@ preprocessing recipe's hash from `save_preprocessing_recipe`), each
 run's settings and full report (`save_run`), and the predictions for test.csv
 (`save_predictions`, in the Kaggle submission format).
 """
+from copy import deepcopy
+from pathlib import Path
+
 import hashlib
 import json
 import os
 
 import numpy as np
 import pandas as pd
+import yaml
+
+from src.pipeline import imputer_label, save_pipeline
 
 MODEL_ABBREVIATIONS = {
     "dummy": "dm", "logistic_regression": "lg", "ridge": "rg", "decision_tree": "dt",
@@ -143,3 +149,46 @@ def save_conditional_spend(path, classification, regression, id_column, return_c
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     result.to_csv(path, index=False)
     return result
+
+
+def record_scoreboard(config, task, run, prep_cfg, final_scores, study, *, floor, untuned,
+                      initial_threshold, higher):
+    """Save one run and format the top ten comparable results for the report."""
+    output = config.get("output", {})
+    task_cfg = config[task]
+    model_cfg = task_cfg["model"]
+    metric = task_cfg["selection_metric"]
+    tuning_metric = (task_cfg.get("tuning") or {}).get("metric", metric)
+    anomaly = (prep_cfg.get("anomaly") or {}).get("method", "none")
+    validation = final_scores[f"validation_{metric}"]
+    row = {"run": run, "task": task, "model": model_cfg["type"], "tuned": bool(study),
+           "encoder": prep_cfg["encoder"], "scaler": prep_cfg["scaler"], "anomaly": anomaly,
+           "transform": prep_cfg.get("numeric_transform", "none"),
+           "imputer": imputer_label(prep_cfg),
+           "preprocessing_hash": save_preprocessing_recipe(output.get("results_dir", "results"), prep_cfg),
+           "params": str(model_cfg.get("params")), "tuned_params": str(study.best_params) if study else "",
+           "metric": metric, "tuning_metric": tuning_metric if study else "",
+           "threshold": task_cfg.get("threshold", 0.5) if task == "classification" else None,
+           "mean": validation.mean(), "std": validation.std(ddof=1),
+           "untuned": untuned, "floor": floor,
+           **({"untuned_threshold": initial_threshold} if task == "classification" else {}),
+           **{f"fold_{i}": score for i, score in enumerate(validation, start=1)}}
+    protocol = task_cfg.get("experiment_protocol")
+    if protocol is not None:
+        row["protocol"] = protocol
+    runs = save_scores(output.get("scoreboard", "results/runs.csv"), row)
+    for column in ("imputer", "preprocessing_hash"):          # runs saved before the column existed
+        if column in runs:
+            runs[column] = runs[column].fillna("-")
+    comparable = runs[(runs["task"] == task) & (runs["metric"] == metric)]
+    if protocol is not None:
+        comparable = comparable[comparable["protocol"] == protocol]
+    board = (comparable
+             .assign(anomaly=lambda r: r["anomaly"].fillna("none"))     # runs saved before the column existed
+             .sort_values("mean", ascending=not higher)
+             .reindex(columns=["run", "model", "tuned", "encoder", "scaler", "transform", "anomaly", "imputer",
+                       "preprocessing_hash", "mean", "std", "untuned", "floor"])
+             .rename(columns={"mean": metric}).head(10)
+             .to_string(index=False, float_format=lambda v: f"{v:.4f}"))
+    print(f"\nScoreboard ({task}, best first)\n{board}")
+    return f"\nScoreboard ({task}, best first):\n{board}\n"

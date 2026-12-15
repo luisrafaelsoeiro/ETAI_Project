@@ -33,7 +33,7 @@ from src.evaluate import (
 from src.pipeline import (
     build_pipeline, imputer_label, load_pipeline, predict_new_records, prepare_task_data, save_pipeline,
 )
-from src.results import save_conditional_spend, save_predictions, save_preprocessing_recipe, save_run, save_scores
+from src.results import save_conditional_spend, save_predictions, record_scoreboard, save_run
 from src.tasks import TASKS, get_task
 from src.tuning import inner_temporal_folds, nested_cross_validate, nested_cv_report, tune_pipeline, tuning_report
 
@@ -215,39 +215,9 @@ def run_task(config: dict, task: str, run: str) -> pd.DataFrame:
              f"refit on all {len(X_dev)} development rows.")
     report += "\n" + refit + "\n"
 
-    # 5. Scoreboard --------------------------------------------------------------------------
-    validation = final_scores[f"validation_{metric}"]
-    row = {"run": run, "task": task, "model": model_cfg["type"], "tuned": bool(study),
-           "encoder": prep_cfg["encoder"], "scaler": prep_cfg["scaler"], "anomaly": anomaly,
-           "transform": prep_cfg.get("numeric_transform", "none"),
-           "imputer": imputer_label(prep_cfg),
-           "preprocessing_hash": save_preprocessing_recipe(output.get("results_dir", "results"), prep_cfg),
-           "params": str(model_cfg.get("params")), "tuned_params": str(study.best_params) if study else "",
-           "metric": metric, "tuning_metric": tuning_metric if study else "",
-           "threshold": task_cfg.get("threshold", 0.5) if task == "classification" else None,
-           "mean": validation.mean(), "std": validation.std(ddof=1),
-           "untuned": untuned, "floor": floor,
-           **({"untuned_threshold": initial_threshold} if task == "classification" else {}),
-           **{f"fold_{i}": score for i, score in enumerate(validation, start=1)}}
-    protocol = task_cfg.get("experiment_protocol")
-    if protocol is not None:
-        row["protocol"] = protocol
-    runs = save_scores(output.get("scoreboard", "results/runs.csv"), row)
-    for column in ("imputer", "preprocessing_hash"):          # runs saved before the column existed
-        if column in runs:
-            runs[column] = runs[column].fillna("-")
-    comparable = runs[(runs["task"] == task) & (runs["metric"] == metric)]
-    if protocol is not None:
-        comparable = comparable[comparable["protocol"] == protocol]
-    board = (comparable
-             .assign(anomaly=lambda r: r["anomaly"].fillna("none"))     # runs saved before the column existed
-             .sort_values("mean", ascending=not higher)
-             .reindex(columns=["run", "model", "tuned", "encoder", "scaler", "transform", "anomaly", "imputer",
-                       "preprocessing_hash", "mean", "std", "untuned", "floor"])
-             .rename(columns={"mean": metric}).head(10)
-             .to_string(index=False, float_format=lambda v: f"{v:.4f}"))
-    print(f"\nScoreboard ({task}, best first)\n{board}")
-    report += f"\nScoreboard ({task}, best first):\n{board}\n"
+    report += record_scoreboard(
+        config, task, run, prep_cfg, final_scores, study, floor=floor, untuned=untuned,
+        initial_threshold=initial_threshold, higher=higher)
 
     # 6. Historical holdout report for the chosen model ----------------------------------
     if config["test_set"].get("evaluate", False):
