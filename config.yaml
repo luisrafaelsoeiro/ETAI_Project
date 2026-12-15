@@ -1,6 +1,4 @@
-# Delivery settings. Shared preprocessing is overridden per task.
-# Model choice uses temporal performance, consistency, effect size and complexity.
-# See docs/evaluation_corrections.md (section 5) for the corrected test and earlier criteria.
+# Delivery settings. See docs/evaluation_corrections.md for the validation protocol.
 
 # 1. Input files and identifiers
 data:
@@ -46,10 +44,8 @@ schema:
               purchase_count_90d, purchase_count_180d, purchase_count_365d,
               repeat_purchase_90d]
     date: [purchase_date]
-  # to_nan: an impossible value becomes NaN here. A purchase date outside the range (e.g. in
-  # the future) -> NaT: the training row is then dropped (drop_training_rows), a test.csv / new
-  # row is kept without a date. An invalid label -> NaN, never imputed: a bad
-  # repeat_purchase_90d drops the training row, a bad spend only leaves the regression rows
+  # Invalid dates exclude training rows. Keep undated prediction rows.
+  # Invalid labels are never imputed. Missing spend excludes only regression rows.
   ranges:
     purchase_date: {min: "2010-01-01", max: today, to_nan: true}
     line_item_count: {min: 1}
@@ -116,8 +112,7 @@ diagnostics:
     - purchase_count_365d
     - spend_365d
 
-  # 1,000,000,000 is found in prior_mean_purchase_value and spend_365d only, but it is checked on
-  # every amount (counts, intervals, ids and the targets are not amounts of the purchase file)
+  # Check the billion-value placeholder in every amount column.
   placeholder_values: [1000000000]
   placeholder_columns: [total_payable, gross_total, net_total, total_tax, shipping_cost,
                         global_discount_total, line_discount_total, cost, prior_total_spend,
@@ -179,8 +174,7 @@ diagnostics:
       when: "purchase_count_365d >= 0 and purchase_count_365d <= prior_purchase_count"
       invalidate: spend_365d
 
-  # NaN -> value implied by an identity between columns of the same row
-  # (each identity holds for >= 99% of the rows where all terms are observed; nb01 5.1)
+  # Recover missing values from identities within the purchase.
   recompute_rules:
     - column: prior_mean_purchase_value
       expression: "prior_total_spend / prior_purchase_count"
@@ -229,41 +223,25 @@ diagnostics:
     is_first_purchase: "prior_purchase_count == 0"
     has_gap_history: "prior_purchase_count >= 2"
 
-  # gaps filled from the SAME customer's earlier purchases (`fill_from_customer_history`,
-  # nb03 7). Past purchases only, never a later one and never a target.
-  # CustomerHistoryFiller runs INSIDE each fitted pipeline. Source: prepared train.csv
-  # predictors (also for inner CV and holdout); query batches never enlarge it, so test.csv
-  # rows use train.csv only. Regression may use earlier non-returners/unlabelled purchases as
-  # predictor-only context. Loaded models retain their source. Remaining gaps go to the imputers.
+  # Each fitted pipeline stores earlier train.csv predictors, including non-returners.
+  # Query rows and targets never extend that history (notebook 03, section 7).
   customer_history:
     use: true
-    # how far the source reaches (nb11 2): frozen = up to the last training date + lookahead_days;
-    # growing = all of train.csv (each row uses its whole past, incl. earlier validation rows).
-    # lookahead_days = cv.gap_days: observed predictors in the gap can supply earlier history.
-    # Their labels are outside training. History stays frozen for validation and prediction.
+    # Frozen history includes predictors through the training cutoff plus lookahead_days.
+    # Growing history considers all earlier training-file purchases (notebook 11).
     policy: frozen
     lookahead_days: 90
     key: customer_id
     date_column: purchase_date
     order_column: prior_purchase_count
-    # the customer's last observed value: equals the actual value on 81-99% of purchases
-    # (most frequent value: 17-72%, warehouse 99.6% for both)
+    # Carry forward the last observed customer value.
     last_observed_columns: [payment_type, salesperson, transport_method, warehouse,
                             commercial_zone, document_series]
-    # = date difference to the customer's previous purchase when that purchase is in the data
-    # (its prior_purchase_count is one lower): 100% of 6,669 observed rows. The recompute
-    # rules then run again, so prior_mean_gap_days follows from it
+    # Recover elapsed days from the previous purchase date.
     previous_purchase_gap: days_since_previous_purchase
 
-  # what the customer history can't recover (`fill_gaps_from_bounds`, run inside the same pipeline
-  # step, after the history): when days_since_previous_purchase AND prior_mean_gap_days are both
-  # still missing and prior_purchase_count >= 2, the days go to the middle of the limits the row's
-  # own counts imply (1 .. tenure - n + 1; a window with no purchase: > w days; a window with c
-  # purchases: <= w - c + 1 days, purchases on distinct days) and the mean gap follows from
-  # (tenure - days) / (n - 1). Checked on every row with both observed (6,206 of train + test.csv):
-  # the true value is always inside the limits, no two purchases share a day, a purchase exactly
-  # w days back counts in the w-day window, and the identity is exact. Rows with missing or
-  # crossing limits keep the fitted imputer below (median within row_bounds). nb03 section 16.
+  # If history leaves both gaps missing, use the midpoint of feasible days and infer
+  # the mean gap. Missing or conflicting bounds defer to imputation (notebook 03, section 16).
   gap_bounds:
     use: true
     last_gap: days_since_previous_purchase
@@ -272,15 +250,7 @@ diagnostics:
     count: prior_purchase_count
     windows: {30: purchase_count_30d, 90: purchase_count_90d, 180: purchase_count_180d, 365: purchase_count_365d}
 
-  # purchase-time features (nb06 1, 8): only information known at the moment of the
-  # purchase -- the date itself, and ratios of columns of the same row. All are computed so the
-  # ablations of the notebook can be reproduced; a task uses one only when it lists it in
-  # `extra_numeric_features`. Used: month and weekday (regression reference recipe) and active_windows
-  # (classification, nb06 13–14; available for a separate regression comparison).
-  # Earlier ratio ablations rejected every ratio,
-  # including tax_rate ... gap_variability (nb06 8: none helps both tasks; in classification no
-  # feature improves the mean accuracy and purchase_rate is worse on all 5 folds). ticket_vs_usual had
-  # a gain on 5/5 folds in regression in nb06 8 that nb06 12 (three seeds) did not reproduce
+  # Compute purchase-time features for the studies in notebook 06. Each task selects its own inputs.
   date_features: [month, weekday, quarter, month_sin, month_cos, month_end, holiday_season]
   derived_features:
     margin: "net_total - cost"
@@ -320,13 +290,10 @@ diagnostics:
 
   # training only: rows where everything except these is missing are dropped (nb01 2.4)
   almost_empty_preserved_columns: [id, customer_id, repeat_purchase_90d]
-  # training only: a row whose label is present in the file but rejected by the schema
-  # (not 0/1) is dropped; a bad spend_next_90d is not listed, regression.row_filter skips it
+  # Drop invalid repeat labels from training. The regression filter handles missing spend.
   invalid_label_columns: [repeat_purchase_90d]
 
-# Customer table (clientes.csv): master data, one row per customer, prepared by
-# src/customers.py -> prepare_customers and joined by add_customer_features. Every step is a rule
-# on the static table (no purchase row, no label). Evidence: notebooks/02_customer_table.ipynb
+# Customer table (one row per customer).
 customers:
   use: true
   key: customer_id
@@ -338,10 +305,7 @@ customers:
     expected_types:
       numeric: [customer_id, customer_since_year]
       integer: [customer_id, customer_since_year]
-    # a registration can't be in the future (`current_year` is resolved when the check runs);
-    # the lower limit only rejects absurd years -- a year before 2015 (the first year of the
-    # records) is still plausible for an old account. Out of range -> NaN here: the year is
-    # impossible, and years_as_customer is then imputed inside the pipeline
+    # Reject future registration years.
     ranges:
       customer_id: {min: 1}
       customer_since_year: {min: 1900, max: current_year}
@@ -382,11 +346,7 @@ customers:
   # 8. islands exist only in 2 regions: elsewhere the island is undefined, not missing
   structural_fill:
     island: {parent: commercial_region, value: none}
-  # 9. levels with few customers act like customer ids; backing off to the parent level was
-  #    tested (municipality < 5 / 10 / 20 customers -> its region) and was NOT better: the target
-  #    encoder already shrinks small groups -> off. To switch on, e.g.:
-  #    municipality: {min_customers: 10, fallback_column: commercial_region}
-  #    country_or_region: {min_customers: 10, fallback: other}
+  # An empty mapping disables rare-level backoff.
   rare_level_backoff: {}
   # 10. flags: customer_since_year = 2015 is the first year of the records -> "already a
   #     customer when the records start" (664 of 1,143), not a 2015 sign-up
@@ -402,9 +362,7 @@ customers:
     - {rule: "years_as_customer >= 0", invalidate: years_as_customer}
   drop_after_derive: [customer_since_year]
 
-# Compact storage types applied after the stateless cleaning rules. Monetary values and
-# calculated statistics remain float64. days_since_previous_purchase also stays float64
-# because an identity can recover a small number of fractional estimates.
+# Storage types after cleaning.
 dtypes:
   Int8: [repeat_purchase_90d]
   Int16:
@@ -492,46 +450,27 @@ preprocessing:
     - warehouse
     - document_series
   flag_features: [is_first_purchase, has_gap_history]
-  # columns whose missingness carries information (nb03 3); the `indicators` step of the
-  # pipeline (MissingIndicator) adds a 0/1 column for each: after the identity fill,
-  # spend_365d is only missing for customers with > 365 days of tenure. nb03 3.1: without it,
-  # classification accuracy is 0.0033 lower (better on 0/5 folds); more indicators help neither task
+  # Add missingness flags for these inputs (notebook 03).
   mnar_indicator_sources: [spend_365d]
   imputation:
     numeric_strategy: median          # median | mean | constant | knn | iterative | random_forest (nb03 4, nb09)
-    # knn only: n_neighbors (default 5) and knn_weights (uniform | distance).
-    # iterative / random_forest: max_iter (default 10); random_forest: n_estimators trees per column
-    # (default 50) -- the missForest idea, the slowest. Seed: random_state (default 0).
-    # Week 10 (nb09 3-4, docs/experiments/imputers/): after the history fill only spend_365d (2.7%)
-    # and prior_max_purchase_value (0.7%) still have gaps. random_forest guesses hidden values best
-    # (about half the median's error), but no imputer changes the models: at most +0.0014 accuracy
-    # and -0.64 RMSE euros, every corrected p > 0.09, missForest ~10x slower. The median stays.
+    # Settings for optional imputers compared in notebooks 03 and 09.
     max_iter: 10
     n_estimators: 50
-    # knn / iterative / random_forest only: the imputer also SEES the categorical columns (one-hot,
-    # categories under helper_min_frequency training rows grouped); it still fills numeric columns only
+    # Optionally use categorical predictors for multivariate imputation.
     categorical_helpers: false
     helper_min_frequency: 20
-    # iterative only: > 1 trains that many pipelines, each on its own randomly drawn completed
-    # dataset (sample_posterior), and averages their predictions (MICE; n_imputations times the cost)
+    # Multiple iterative imputations average predictions across fitted pipelines.
     n_imputations: 1
     # Median is the numeric fallback. See notebook 03, sections 11–12, for KNN sensitivity.
     categorical_strategy: most_frequent
-    # the numeric imputer learns these columns only from training rows meeting the condition:
-    # on a first purchase their 0 is the structural "no history" (diagnostics.structural_fill),
-    # not a value, and would pull the median down (nb03 10)
+    # Exclude structural zeros when estimating these medians.
     fit_rows:
       spend_365d: "prior_purchase_count > 0"
       prior_max_purchase_value: "prior_purchase_count > 0"
-    # a column with its own estimate from related columns of the same row, applied before the
-    # imputer above (which fills whatever it can't). strategy: formula (`expression`) |
-    # iterative (`columns`) | group_median (`by`, `bins`, `fit_rows`). Each task sets its own
+    # Column estimates precede the fallback imputer.
     column_imputers: {}
-    # after imputing, an IMPUTED value is kept within the limits its own row implies
-    # A side accepts one expression or a list: all available expressions apply.
-    # Bound the maximum first because the annual-spend bounds below read it.
-    # (`RowBoundedImputer`; observed values are never changed). Without it the median breaks
-    # these rules on 56% of the imputed spend_365d values (nb03 8)
+    # Apply bounds to imputed values only. Bound the purchase maximum before annual spend.
     row_bounds:
       prior_max_purchase_value:
         min:
@@ -556,33 +495,18 @@ preprocessing:
           - "prior_total_spend - (prior_purchase_count - purchase_count_365d) * prior_min_purchase_value"
       days_since_previous_purchase: {max: customer_tenure_days}
       prior_mean_gap_days: {max: customer_tenure_days}
-  # 0 = off. Grouping categories under N training rows into "rare" was worse for both
-  # tasks (nb06 1.2): the target encoder already shrinks rare categories
+  # Zero disables rare-category grouping.
   rare_category_min_count: 0
-  # shared default; each task overrides it. Refreshed encoder/scaler grid: nb05 2.
   encoder: target                     # onehot | ordinal | count | target | target_blocked
-                                      # (target cross-fits on shuffled internal folds: not a time
-                                      # leak, and better than contiguous blocks -- nb11 3)
+                                      # Target encoding cross-fits on shuffled training partitions (notebook 11).
   scaler: robust                      # none | standard | minmax | robust
-  # between imputation and scaling; log1p logs the non-negative columns whose training-fold
-  # skewness is above 2 (heavy-tailed amounts, counts and gaps)
+  # Optional signed log1p on skewed features before scaling.
   numeric_transform: none             # none | log1p
   # Remove these inputs for both tasks before applying the task exclusions (notebook 06).
   exclude_features: [global_discount_total, commercial_zone, warehouse]
-  # optional feature-selection step between the recipe and the model, fitted inside the Pipeline on
-  # the training rows of each fold only (nb06 9: no selector beats the fixed lists above, so none):
-  #   method: none                      -> no step (the Pipeline is exactly recipe + model)
-  #           variance  [threshold]     -> drops columns whose variance is <= threshold (default 0)
-  #           l1        [C | alpha]     -> L1 logistic regression (classification, C) / Lasso (regression, alpha)
-  #           forest    [threshold, n_estimators, min_samples_leaf] -> forest importances ("mean" | "median" | float)
-  #           kbest     [k]             -> the k columns with the highest mutual information with the target
-  # a task can override the whole block in `<task>.preprocessing.selection`
+  # Fold-level selection: none, variance, l1, forest or kbest (notebook 06).
   selection: {method: none}
-  # optional anomaly score (src/outliers.py -> AnomalyScore, nb04 11): appends `anomaly_score`
-  # to the scaled numeric block, fitted on the training rows of each fold; rows are never removed.
-  #   method: none | isolation_forest | lof
-  #   n_neighbors: lof only; must exceed the largest group of identical rows (nb04 11.2)
-  # a task can override the whole block in `<task>.preprocessing.anomaly`
+  # Optional fold-level anomaly score: isolation_forest or lof (notebook 04).
   anomaly: {method: none, n_neighbors: 20, random_state: 42}
   random_state: 42
 
@@ -590,10 +514,8 @@ preprocessing:
 classification:
   target: repeat_purchase_90d
   metrics: [accuracy, f1, roc_auc, precision, recall, balanced_accuracy, average_precision, brier, log_loss]
-  # F1 compares classifiers. Older screening experiments in notebooks 05–06 used accuracy.
   selection_metric: f1                # compare classifiers by F1. Inner tuning uses tuning.metric (ROC-AUC).
-  # Notebook 07 compares the calendar variants across four seeds. Use seed 42 for delivery.
-  # params overrides the selected model_defaults only.
+  # Delivery model. Explicit params override model_defaults.
   model: {type: oblique_random_forest, params: {}}
   experiment_protocol: projection_v2_nested_f1
   threshold: 0.5                     # the decision threshold of predict() and the Kaggle file
@@ -610,14 +532,9 @@ classification:
     extra_numeric_features: [active_windows, purchase_month, purchase_weekday, purchase_quarter,
                              purchase_month_sin, purchase_month_cos, purchase_month_end,
                              purchase_holiday_season]
-  # the customer's own past labels (`PastLabelFeatures`, nb11 4): past_labelled_purchases and
-  # past_return_rate, from training purchases whose 90-day window had closed before the row
-  # (date < row date - horizon_days). Fitted inside the pipeline on each fold's labels only
+  # Optional past labels use only outcomes available before each purchase.
   past_labels: {use: false, horizon_days: 90}
-  # OUT-OF-FOLD explanations (classification/automated_explainability.py): SHAP and LIME of the
-  # original outer-fold models, on their validation rows, development only. Written last, to
-  # results/classification_<model>_<run>/explainability/; a failure only warns. Not the saved
-  # model: its explanations are the top-level `explain` block (section 7).
+  # Explain fold models on validation rows. Section 8 covers the saved model.
   explainability:
     enabled: true
     shap: true
@@ -638,10 +555,7 @@ classification:
     - {type: logistic_regression, params: {max_iter: 2000}}
     - {type: decision_tree, params: {max_depth: 5, random_state: 42}}
     - {type: random_forest, params: {n_estimators: 300, min_samples_leaf: 5, n_jobs: -1, random_state: 42}}
-  # modes: fixed (use `threshold`) | recent_oof (F1-best threshold on the last `months` of
-  # out-of-fold rows) | oof (F1-best threshold on every out-of-fold row).
-  # Policies compared by `python -m classification.threshold_experiment` (nested: each outer
-  # fold learns its threshold from inner OOF rows only); the first is the reference.
+  # Alternative threshold policies for nested comparisons.
   threshold_policy_candidates:
     fixed_0.5: {mode: fixed, threshold: 0.5}
     recent_oof_18m: {mode: recent_oof, months: 18}
@@ -669,7 +583,7 @@ classification:
     lr: {type: logistic_regression, params: {}}
     svm: {type: svm, params: {}}
     et: {type: extra_trees, params: {}}
-  # Optuna tunes ranking by ROC-AUC; nested recent-OOF threshold selection maximises F1.
+  # Optuna tunes ROC-AUC. Outer folds report F1.
   tuning:
     enabled: true
     metric: roc_auc                # alternatively log_loss; selection_metric remains f1
@@ -750,9 +664,7 @@ regression:
   row_filter: "repeat_purchase_90d == 1 and spend_next_90d.notna()"
   metrics: [rmse, mae, r2]            # reported; options in regression/evaluate.py (SCORING)
   selection_metric: rmse
-  # Notebook 08 compares the business rule, boosting and their equal-weight average.
-  # target_transform: none | log1p | log1p_smearing (Duan) -- errors are always in euros.
-  # rule_blend (optional): prediction = (1 - weight) x model + weight x rule (regression/model.py).
+  # Notebook 08 compares the business rule, boosting and their weighted average.
   model:
     type: hist_gradient_boosting
     params:
@@ -775,8 +687,7 @@ regression:
     extra_categorical_features: []
     exclude_features: [cost, customer_since_before_records]
     anomaly: {method: none}
-    # Exclusions apply after additions. Only years_as_customer survives from the customer table.
-    # Notebook 08 assesses the purchase-time inputs and the Missing category.
+    # Exclusions follow additions. Only years_as_customer survives from the customer table.
     imputation:
       categorical_strategy: constant
       categorical_fill_value: Missing
@@ -820,6 +731,7 @@ regression:
         model__colsample_bytree: {type: float, low: 0.5, high: 1.0}
 
 # 8. Saved classifier explanations
+# SHAP and LIME use development rows. Permutation importance uses fold models.
 explain:
   enabled: true
   n_rows: 1000              # development rows SHAP explains for the global plots
@@ -828,13 +740,10 @@ explain:
   lime_num_features: 5      # features LIME's local linear model may use
   lime_seeds: [0, 1, 2]     # LIME is random: the top 3 features are compared across these seeds
   random_state: 42
-  # purchase ids (data.id_column) to explain one by one; ids outside the development set are
-  # skipped. Empty: the development rows closest to these quantiles of the predicted
-  # probability (one likely and one unlikely repurchase)
+  # Purchase IDs for individual explanations.
   ids: []
   auto_quantiles: [0.9, 0.1]
-  # correlated columns also shuffled together (notebook 07, section 6): one
-  # permutation importance for the set, next to the single-column ones
+  # Also permute correlated features together.
   groups:
     recent_purchase_counts: [purchase_count_30d, purchase_count_90d, purchase_count_180d, purchase_count_365d, active_windows]
     recent_spend: [spend_30d, spend_90d, spend_180d, spend_365d]
