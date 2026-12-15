@@ -4,18 +4,18 @@ preprocessing recipe's hash from `save_preprocessing_recipe`), each
 run's settings and full report (`save_run`), and the predictions for test.csv
 (`save_predictions`, in the Kaggle submission format).
 """
-from copy import deepcopy
-from pathlib import Path
-
 import hashlib
 import json
 import os
+from copy import deepcopy
+from pathlib import Path
+from shutil import copy2
 
 import numpy as np
 import pandas as pd
 import yaml
 
-from src.pipeline import imputer_label, save_pipeline
+from src.pipeline import imputer_label, load_pipeline, predict_new_records, save_pipeline
 
 MODEL_ABBREVIATIONS = {
     "dummy": "dm", "logistic_regression": "lg", "ridge": "rg", "decision_tree": "dt",
@@ -194,7 +194,7 @@ def record_scoreboard(config, task, run, prep_cfg, final_scores, study, *, floor
     return f"\nScoreboard ({task}, best first):\n{board}\n"
 
 
-def frozen_config(config, study):
+def build_frozen_config(config, study):
     """Make a replay configuration without mutating the delivery run."""
     frozen_config = deepcopy(config)
     # The holdout flags are options of this run, not of the frozen experiment:
@@ -228,7 +228,7 @@ def archive_run(config, task, run, final_scores, study, *, experiment_config, ne
         with open(run_dir / "experiment_config.yaml", "w", encoding="utf-8") as file:
             yaml.safe_dump(experiment_config, file, sort_keys=False)
         with open(run_dir / "frozen_config.yaml", "w", encoding="utf-8") as file:
-            yaml.safe_dump(frozen_config(config, study), file, sort_keys=False)
+            yaml.safe_dump(build_frozen_config(config, study), file, sort_keys=False)
     if study is not None:
         study.trials_dataframe().to_csv(run_dir / "final_optuna_trials.csv", index=False)
         with open(run_dir / "best_params.yaml", "w", encoding="utf-8") as file:
@@ -236,3 +236,41 @@ def archive_run(config, task, run, final_scores, study, *, experiment_config, ne
     with open(run_dir / "config.yaml", "w", encoding="utf-8") as file:
         yaml.safe_dump(config, file, sort_keys=False)
     return run_dir
+
+
+def save_delivery(config, task, run, data, final_model):
+    """Reload the saved model, check batch and single-row predictions, and write both CSV paths."""
+    task_cfg = config[task]
+    model_cfg = task_cfg["model"]
+    output = config.get("output", {})
+    models_dir = Path(output.get("models_dir", "models"))
+    model_path = save_pipeline(final_model, models_dir / f"{task}_{model_cfg['type']}_{run}.joblib")
+    loaded = load_pipeline(model_path)
+    predictions = loaded.predict(data["X_kaggle"])
+    if not np.allclose(predictions, final_model.predict(data["X_kaggle"])):
+        raise AssertionError("The reloaded pipeline predicts differently from the fitted one.")
+    one_record = predict_new_records(data["kaggle_raw"].head(1), config, task, loaded, data["clientes"])
+    if not np.allclose(one_record, predictions[:1]):
+        raise AssertionError("A single raw record is not predicted like the same row of test.csv.")
+    predictions_dir = Path(output.get("predictions_dir", "results/predictions"))
+    if task == "classification":
+        predictions_path = predictions_dir / f"submission_{model_cfg['type']}_{run}.csv"
+        if not config["data"].get("sample_submission_path"):
+            raise ValueError("classification requires data.sample_submission_path")
+    else:
+        predictions_path = predictions_dir / f"regression_{model_cfg['type']}_{run}.csv"
+    prediction_table = save_predictions(predictions_path, data["extras_kaggle"][config["data"]["id_column"]], predictions,
+                     config["data"]["submission_id_column"], task_cfg["target"],
+                     config["data"]["sample_submission_path"])
+    # Keep backwards-compatible latest paths as well as immutable run-specific files.
+    # regression.csv is the predicted-returners spend file written by main() (regression-modelling)
+    copy2(predictions_path, predictions_dir / ("classification.csv" if task == "classification"
+                                               else "regression_all_purchases.csv"))
+    copy2(model_path, models_dir / f"{task}_pipeline.joblib")
+    if task == "classification":
+        copy2(predictions_path, predictions_dir / "submission.csv")
+    saved = (f"Saved {model_path} (reloaded: identical predictions) and {len(predictions)} test.csv "
+             f"predictions to {predictions_path}")
+    if task == "classification":
+        saved += f"\nKaggle upload: {predictions_dir / 'submission.csv'}"
+    return prediction_table, saved

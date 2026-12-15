@@ -1,41 +1,18 @@
-"""
-Entry point of the pipeline, for both tasks.
-
-Run with:
-    python main.py                          # classification, then regression
-    python main.py --task classification    # or: --task regression
-
-Workflow, per task (every choice comes from config.yaml):
-    load (placeholder tokens -> NaN) -> validate (schema, customer ids) -> clean (stateless rules,
-    customer-table join) -> training-row decisions -> (X, y, extras) -> lock the temporal test set
-    -> no-model floor and temporal cross-validation of the configured pipeline (every metric)
-    -> optional Optuna tuning with nested cross-validation (on the selection metric)
-    -> out-of-fold report -> refit the selected pipeline on all development rows
-    -> scoreboard row -> optional historical holdout report (only when test_set.evaluate is true)
-    -> save the fitted pipeline, reload it and check it -> predictions for test.csv -> run report
-    -> (classification) optional explanations: of the final model (explain.enabled) and OOF
-       (classification.explainability.enabled). They run last; a failure only warns.
-"""
+"""Train and evaluate the purchase models. Run python main.py --help for options."""
 import argparse
 import warnings
 from copy import deepcopy
-from shutil import copy2
 from datetime import datetime
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 import yaml
 
-from src.evaluate import (
-    cross_validate_pipeline, cross_validate_with_oof, cv_report, greater_is_better, select_scoring, temporal_folds,
-)
-from src.pipeline import (
-    build_pipeline, imputer_label, load_pipeline, predict_new_records, prepare_task_data, save_pipeline,
-)
-from src.results import save_conditional_spend, save_predictions, archive_run, record_scoreboard, save_run
+from src.evaluate import greater_is_better, select_scoring, temporal_folds
+from src.pipeline import imputer_label, prepare_task_data
+from src.results import archive_run, record_scoreboard, save_conditional_spend, save_delivery, save_run
 from src.tasks import TASKS, get_task
-from src.tuning import inner_temporal_folds, nested_cross_validate, nested_cv_report, tune_pipeline, tuning_report
+from src.training import select_pipeline
 
 
 TESTED_PYTHON = (3, 12)                        # requirements.txt / requirements-lock.txt
@@ -77,208 +54,18 @@ def validation_summary(data: dict) -> str:
             f"test.csv rows: {len(data['X_kaggle'])}")
 
 
-def run_task(config: dict, task: str, run: str) -> pd.DataFrame:
-    experiment_config = config                     # as loaded: archived for scripts/finalize_classification.py
-    task_cfg, package = config[task], get_task(task)
-    if task == "classification":
-        # Work on a private configuration snapshot; reports include effective defaults.
-        config = deepcopy(config)
-        task_cfg = config[task]
-        task_cfg["model"] = package.model.resolve_model_config(task_cfg)
+def _explain(config, data, run, run_dir, final_model, fit_description, dates, folds, result):
+    """Explain a saved classifier. Each optional explanation can fail independently."""
+    task_cfg = config["classification"]
     model_cfg = task_cfg["model"]
-    if task == "classification" and config["test_set"].get("evaluate", False):
-        if task_cfg.get("tuning", {}).get("enabled", False) or task_cfg.get("threshold_policy", {}).get("mode", "fixed") != "fixed":
-            raise ValueError("Freeze hyperparameters and threshold before evaluating the locked test.")
-    metrics, metric = task_cfg["metrics"], task_cfg["selection_metric"]
-    if metric not in metrics:
-        raise ValueError(f"{task}.selection_metric '{metric}' must be one of {task}.metrics: {metrics}")
-    scoring = select_scoring(package.evaluate.SCORING, metrics)
-    higher = greater_is_better(scoring[metric])
-    output = config.get("output", {})
-    explain = task == "classification" and task_cfg.get("explainability", {}).get("enabled", False)
-    fold_models = []
-
-    # 1. Load, validate, clean, lock the test set -----------------------------------------
-    data = prepare_task_data(config, task)
+    metric = task_cfg["selection_metric"]
     prep_cfg, X_dev, y_dev = data["preprocessing_config"], data["X_dev"], data["y_dev"]
-    dates = data["extras_dev"][config["data"]["date_column"]]
-    folds = temporal_folds(dates, config["cv"]["n_splits"], config["cv"]["gap_days"])
-    summary = validation_summary(data)
-    print(f"\n{'=' * 72}\n{task.upper()}  (target: {task_cfg['target']}, model: {model_cfg['type']}, "
-          f"imputer: {imputer_label(prep_cfg)}, selection metric: {metric})\n{'=' * 72}\n{summary}")
-    report = summary + "\n\n"
-
-    # 2. No-model floor and default cross-validation ---------------------------------------
-    if task == "classification":
-        pipeline = package.model.build_configured_pipeline(
-            prep_cfg, model_cfg, task_cfg, config["data"]["date_column"], config["cv"]["gap_days"])
-    else:
-        pipeline = build_pipeline(prep_cfg, package.model.build_model(model_cfg))
-    dummy_cfg = ({"type": "dummy", "params": {"strategy": "constant", "constant": 1}}
-                 if task == "classification" else next(m for m in task_cfg["candidate_models"] if m["type"] == "dummy"))
-    floor_scores = cross_validate_pipeline(build_pipeline(prep_cfg, package.model.build_model(dummy_cfg)),
-                                           X_dev, y_dev, folds, {metric: scoring[metric]})
-    initial_threshold = task_cfg.get("threshold", 0.5) if task == "classification" else None
-    # Keep the fitted fold models only when the explanations need them.
-    retain_default = explain and (model_cfg["type"] == "dummy" or (
-        not task_cfg.get("tuning", {}).get("enabled", False) and
-        task_cfg.get("threshold_policy", {}).get("mode", "fixed") == "fixed"))
-    cv_result = cross_validate_with_oof(pipeline, X_dev, y_dev, folds, scoring,
-                                               package.evaluate.predict_for_report, keep_models=retain_default)
-    fold_scores, oof = cv_result[:2]
-    if retain_default:
-        fold_models = cv_result[2]
-    floor = floor_scores[f"validation_{metric}"].mean()
-    untuned = fold_scores[f"validation_{metric}"].mean()
-    print(f"\nTemporal CV ({len(folds)} folds), default hyperparameters and configured threshold:  {metric} = {untuned:.4f} "
-          f"± {fold_scores[f'validation_{metric}'].std(ddof=1):.4f}   (no-model floor: {floor:.4f})")
-    anomaly = (prep_cfg.get("anomaly") or {}).get("method", "none")
-    report += (f"Encoder: {prep_cfg['encoder']}   scaler: {prep_cfg['scaler']}   anomaly score: {anomaly}   "
-               f"numeric imputer: {imputer_label(prep_cfg)}\n"
-               f"Imputation settings: {prep_cfg['imputation']}\n"
-               f"Hyperparameters from config.yaml: {model_cfg.get('params')}\n\n"
-               + cv_report(fold_scores, metrics, metric, "Temporal cross-validation (default hyperparameters)", higher)
-               + f"\n\nNo-model floor (dummy, same folds): {metric} = {floor:.4f}")
-    final_pipeline, final_scores, study = pipeline, fold_scores, None
-
-    # 3. Optional Optuna tuning with nested cross-validation -------------------------------
-    tuning = task_cfg.get("tuning") or {}
-    tuning_metric = tuning.get("metric", metric)
-    nested_oof = None
-    threshold_mode = task_cfg.get("threshold_policy", {}).get("mode", "fixed")
-    # Classification with tuning or a learned threshold: the nested protocol of notebook 07
-    # (`evaluate_candidate`), which also writes the frozen archive scripts/finalize_classification.py reads.
-    if (task == "classification" and model_cfg["type"] != "dummy"
-            and (threshold_mode != "fixed" or tuning.get("enabled", False))):
-        if config["test_set"].get("evaluate", False):
-            raise ValueError("Freeze model parameters and threshold before evaluating the locked test.")
-        from classification.selection import evaluate_candidate, final_configuration
-        final_scores, nested_oof, fold_models = evaluate_candidate(pipeline, X_dev, y_dev, dates, folds, task_cfg,
-                                                                   config["cv"]["gap_days"], keep_models=True)
-        final_pipeline, study, threshold, threshold_info = final_configuration(pipeline, X_dev, y_dev, dates, task_cfg, config["cv"]["gap_days"], nested_oof)
-        task_cfg["threshold"] = threshold
-        print(f"Nested temporal CV {metric} = {final_scores[f'validation_{metric}'].mean():.4f} ± "
-              f"{final_scores[f'validation_{metric}'].std(ddof=1):.4f}   (honest estimate; threshold policy: {threshold_mode})")
-        print(f"Final threshold: {threshold:.6f} {threshold_info or '(fixed in config.yaml)'}"
-              + (f"; chosen: {study.best_params}" if study is not None else ""))
-        report += ("\nNested temporal cross-validation (tuning inside each outer fold; threshold policy "
-                   f"{threshold_mode}); fold-specific decisions:\n" + final_scores.to_string()
-                   + f"\nFinal threshold: {threshold} {threshold_info or '(fixed in config.yaml)'}\n"
-                   + (tuning_report(study, final_scores, scoring, tuning_metric) + "\n" if study is not None else ""))
-    elif tuning.get("enabled", False) and model_cfg["type"] != "dummy":
-        if tuning_metric not in scoring:
-            raise ValueError(f"Tuning metric {tuning_metric!r} must be included in {task}.metrics.")
-        search_space = (tuning.get("search_spaces") or {}).get(model_cfg["type"])
-        if not search_space:
-            raise ValueError(f"Tuning is enabled but {task}.tuning.search_spaces has no entry for "
-                             f"'{model_cfg['type']}'. Add one, or set {task}.tuning.enabled: false.")
-        n_trials, seed = tuning.get("n_trials", 30), tuning.get("random_state", 42)
-        nested_trials = tuning.get("nested_n_trials", n_trials)
-        inner_splits, gap = tuning.get("inner_splits", 3), config["cv"]["gap_days"]
-        min_inner = tuning.get("min_inner_train_rows", 1)
-        inner_plan = (inner_temporal_folds(dates, inner_splits, gap, min_inner)
-                      if min_inner > 1 else temporal_folds(dates, inner_splits, gap))
-        if min_inner > 1:
-            counts = [len(inner_temporal_folds(dates.iloc[tr], inner_splits, gap, min_inner))
-                      for tr, _ in folds]
-            report += f"\nShared minimum inner training rows: {min_inner}; eligible inner folds per outer fold: {counts}\n"
-        print(f"Tuning ({nested_trials} trials per outer fold, {n_trials} final trials, "
-              "nested temporal CV) ... this takes a while", flush=True)
-        nested_result = nested_cross_validate(
-            pipeline, X_dev, y_dev, dates, folds, inner_splits, gap, scoring, tuning_metric, search_space,
-            nested_trials, seed, package.evaluate.predict_for_report, min_inner_train_rows=min_inner, keep_models=explain)
-        final_scores, oof = nested_result[:2]
-        if explain:
-            fold_models = nested_result[2]
-        final_pipeline, study = tune_pipeline(pipeline, X_dev, y_dev, inner_plan,
-                                              scoring[tuning_metric], search_space, n_trials, seed)
-        print(f"  nested CV {metric} = {final_scores[f'validation_{metric}'].mean():.4f} ± "
-              f"{final_scores[f'validation_{metric}'].std(ddof=1):.4f}   (honest estimate of the tuned model)")
-        print(f"  chosen: {study.best_params}")
-        report += ("\n\n" + cv_report(final_scores, metrics, metric, "Nested cross-validation (tuning, honest estimate)", higher)
-                   + "\n\n" + nested_cv_report(final_scores, metrics)
-                   + "\n\n" + tuning_report(study, final_scores, scoring, tuning_metric))
-
-    for name in metrics:
-        print(f"  {name:<10s} {final_scores[f'validation_{name}'].mean():.4f} ± "
-              f"{final_scores[f'validation_{name}'].std(ddof=1):.4f}")
-    report_args = {"threshold": task_cfg.get("threshold", 0.5)} if task == "classification" else {}
-    if nested_oof is not None:
-        from sklearn.metrics import classification_report
-        report += "\nNested OOF decisions (each fold uses its own threshold):\n" + classification_report(nested_oof.y, nested_oof.prediction, zero_division=0)
-    else:
-        report += "\n\n" + package.evaluate.oof_report(y_dev, oof, **report_args)
-
-    # 4. Refit on all development rows -----------------------------------------------------
-    final_model = final_pipeline.fit(X_dev, y_dev)
-    refit = (f"Final model: {model_cfg['type']} {'(tuned)' if study else '(default hyperparameters)'} "
-             f"refit on all {len(X_dev)} development rows.")
-    report += "\n" + refit + "\n"
-
-    report += record_scoreboard(
-        config, task, run, prep_cfg, final_scores, study, floor=floor, untuned=untuned,
-        initial_threshold=initial_threshold, higher=higher)
-
-    # 6. Historical holdout report for the chosen model ----------------------------------
-    if config["test_set"].get("evaluate", False):
-        holdout = package.evaluate.holdout_report(
-            data["y_test"], package.evaluate.predict_for_report(final_model, data["X_test"]), **report_args)
-        print("\n" + holdout)
-        report += "\n" + holdout
-    fit_description = f"{model_cfg['type']}, development refit on {len(X_dev)} rows"
-    if config["test_set"].get("refit_on_all_rows", False):
-        final_model = final_pipeline.fit(data["X_labelled"], data["y_labelled"])
-        fit_description = (f"{model_cfg['type']}, delivery refit on {len(data['X_labelled'])} labelled rows "
-                           "(gap included)")
-        refit = f"Delivery refit on all {len(data['X_labelled'])} eligible labelled rows, including the gap."
-        report += refit + "\n"
-
-    # 7. Save the fitted pipeline, reload it, predict test.csv -----------------------------
-    models_dir = Path(output.get("models_dir", "models"))
-    model_path = save_pipeline(final_model, models_dir / f"{task}_{model_cfg['type']}_{run}.joblib")
-    loaded = load_pipeline(model_path)
-    predictions = loaded.predict(data["X_kaggle"])
-    if not np.allclose(predictions, final_model.predict(data["X_kaggle"])):
-        raise AssertionError("The reloaded pipeline predicts differently from the fitted one.")
-    one_record = predict_new_records(data["kaggle_raw"].head(1), config, task, loaded, data["clientes"])
-    if not np.allclose(one_record, predictions[:1]):
-        raise AssertionError("A single raw record is not predicted like the same row of test.csv.")
-    predictions_dir = Path(output.get("predictions_dir", "results/predictions"))
-    if task == "classification":
-        predictions_path = predictions_dir / f"submission_{model_cfg['type']}_{run}.csv"
-        if not config["data"].get("sample_submission_path"):
-            raise ValueError("classification requires data.sample_submission_path")
-    else:
-        predictions_path = predictions_dir / f"regression_{model_cfg['type']}_{run}.csv"
-    prediction_table = save_predictions(predictions_path, data["extras_kaggle"][config["data"]["id_column"]], predictions,
-                     config["data"]["submission_id_column"], task_cfg["target"],
-                     config["data"]["sample_submission_path"])
-    # Keep backwards-compatible latest paths as well as immutable run-specific files.
-    # regression.csv is the predicted-returners spend file written by main() (regression-modelling)
-    copy2(predictions_path, predictions_dir / ("classification.csv" if task == "classification"
-                                               else "regression_all_purchases.csv"))
-    copy2(model_path, models_dir / f"{task}_pipeline.joblib")
-    if task == "classification":
-        copy2(predictions_path, predictions_dir / "submission.csv")
-    run_dir = archive_run(
-        config, task, run, final_scores, study, experiment_config=experiment_config,
-        nested_oof=nested_oof, fold_models=fold_models)
-    saved = (f"Saved {model_path} (reloaded: identical predictions) and {len(predictions)} test.csv "
-             f"predictions to {predictions_path}")
-    if task == "classification":
-        saved += f"\nKaggle upload: {predictions_dir / 'submission.csv'}"
-    report += saved + "\n"
-
-    # 8. Run report -------------------------------------------------------------------------
-    results_dir = output.get("results_dir", "results")
-    path = save_run(results_dir, run, task, config, report, imputer_label(prep_cfg))
-    print(f"\n{refit}\n{saved}\nFull report: {path}")
-
-    # 9. Optional explanations. They run after the model, the predictions and the report are
-    # saved, and a failure only warns: it never costs the model, the CSV or the next task.
+    nested_oof, oof, fold_models = result.nested_oof, result.oof, result.fold_models
+    explain = task_cfg.get("explainability", {}).get("enabled", False)
+    results_dir = config.get("output", {}).get("results_dir", "results")
     explained = ""
     explain_cfg = config.get("explain") or {}
-    final_explanations = task == "classification" and explain_cfg.get("enabled", False)
+    final_explanations = explain_cfg.get("enabled", False)
     explain_dir = Path(results_dir) / f"explain_{run}"
     oof_dir = run_dir / "explainability"
     if final_explanations:
@@ -310,8 +97,79 @@ def run_task(config: dict, task: str, run: str) -> pd.DataFrame:
                     f"see {oof_dir / 'status.json'}")
         print(line, flush=True)
         explained += "\n" + line + "\n"
-    if explained:
-        save_run(results_dir, run, task, config, report + explained, imputer_label(prep_cfg))
+    return explained
+
+
+def run_task(config: dict, task: str, run: str) -> pd.DataFrame:
+    experiment_config = config                     # as loaded: archived for scripts/finalize_classification.py
+    task_cfg, package = config[task], get_task(task)
+    if task == "classification":
+        # Work on a private configuration snapshot; reports include effective defaults.
+        config = deepcopy(config)
+        task_cfg = config[task]
+        task_cfg["model"] = package.model.resolve_model_config(task_cfg)
+    model_cfg = task_cfg["model"]
+    if task == "classification" and config["test_set"].get("evaluate", False):
+        if task_cfg.get("tuning", {}).get("enabled", False) or task_cfg.get("threshold_policy", {}).get("mode", "fixed") != "fixed":
+            raise ValueError("Freeze hyperparameters and threshold before evaluating the locked test.")
+    metrics, metric = task_cfg["metrics"], task_cfg["selection_metric"]
+    if metric not in metrics:
+        raise ValueError(f"{task}.selection_metric '{metric}' must be one of {task}.metrics: {metrics}")
+    scoring = select_scoring(package.evaluate.SCORING, metrics)
+    higher = greater_is_better(scoring[metric])
+    output = config.get("output", {})
+    explain = task == "classification" and task_cfg.get("explainability", {}).get("enabled", False)
+
+    data = prepare_task_data(config, task)
+    prep_cfg, X_dev, y_dev = data["preprocessing_config"], data["X_dev"], data["y_dev"]
+    dates = data["extras_dev"][config["data"]["date_column"]]
+    folds = temporal_folds(dates, config["cv"]["n_splits"], config["cv"]["gap_days"])
+    summary = validation_summary(data)
+    print(f"\n{'=' * 72}\n{task.upper()}  (target: {task_cfg['target']}, model: {model_cfg['type']}, "
+          f"imputer: {imputer_label(prep_cfg)}, selection metric: {metric})\n{'=' * 72}\n{summary}")
+
+    initial_threshold = task_cfg.get("threshold", 0.5) if task == "classification" else None
+    result = select_pipeline(config, task, data, dates, folds, scoring, higher, explain)
+    final_pipeline, study = result.pipeline, result.study
+    report = summary + "\n\n" + result.report
+
+    final_model = final_pipeline.fit(X_dev, y_dev)
+    refit = (f"Final model: {model_cfg['type']} {'(tuned)' if study else '(default hyperparameters)'} "
+             f"refit on all {len(X_dev)} development rows.")
+    report += "\n" + refit + "\n"
+    report += record_scoreboard(
+        config, task, run, prep_cfg, result.scores, study, floor=result.floor, untuned=result.untuned,
+        initial_threshold=initial_threshold, higher=higher)
+
+    # Score the development fit before any optional delivery refit.
+    if config["test_set"].get("evaluate", False):
+        report_args = {"threshold": task_cfg.get("threshold", 0.5)} if task == "classification" else {}
+        holdout = package.evaluate.holdout_report(
+            data["y_test"], package.evaluate.predict_for_report(final_model, data["X_test"]), **report_args)
+        print("\n" + holdout)
+        report += "\n" + holdout
+    fit_description = f"{model_cfg['type']}, development refit on {len(X_dev)} rows"
+    if config["test_set"].get("refit_on_all_rows", False):
+        final_model = final_pipeline.fit(data["X_labelled"], data["y_labelled"])
+        fit_description = (f"{model_cfg['type']}, delivery refit on {len(data['X_labelled'])} labelled rows "
+                           "(gap included)")
+        refit = f"Delivery refit on all {len(data['X_labelled'])} eligible labelled rows, including the gap."
+        report += refit + "\n"
+
+    prediction_table, saved = save_delivery(config, task, run, data, final_model)
+    run_dir = archive_run(
+        config, task, run, result.scores, study, experiment_config=experiment_config,
+        nested_oof=result.nested_oof, fold_models=result.fold_models)
+    report += saved + "\n"
+
+    results_dir = output.get("results_dir", "results")
+    path = save_run(results_dir, run, task, config, report, imputer_label(prep_cfg))
+    print(f"\n{refit}\n{saved}\nFull report: {path}")
+
+    if task == "classification":
+        explained = _explain(config, data, run, run_dir, final_model, fit_description, dates, folds, result)
+        if explained:
+            save_run(results_dir, run, task, config, report + explained, imputer_label(prep_cfg))
     return prediction_table
 
 
