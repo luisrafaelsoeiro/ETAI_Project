@@ -1,16 +1,23 @@
-# Pipeline (python main.py, tests/) -- tested with the versions in brackets
-pandas>=2.2                # [3.0.6]
-numpy>=1.26                # [2.5.4]
-scipy>=1.11                # [1.18.1]
-scikit-learn>=1.6,<1.8     # [1.7.2] TargetEncoder, MissingIndicator, root_mean_squared_error
-PyYAML>=6.0                # [6.0.3]
-optuna>=4.0                # [5.0.0] hyperparameter tuning
-xgboost>=2.0               # [3.4.1]
-joblib>=1.3                # [1.6.0] saving fitted pipelines
-matplotlib>=3.7            # [3.10.6] plots of the explanations (src/explain.py) and the notebooks
-shap>=0.49                 # [0.54.1] SHAP explanations: final classifier (src/explain.py, notebook 07), regression (regression/explain.py)
-lime>=0.2                  # [0.2.0.1] LIME explanations of the final model (src/explain.py, notebook 07)
+# Python 3.12 (tested on 3.12.10). main.py warns when it runs on another minor version.
+# Direct dependencies, pinned to the tested versions for the delivery. For an exact rebuild
+# of the tested environment, every transitive package included, use requirements-lock.txt.
+
+# Pipeline (python main.py, tests/)
+pandas==3.0.6
+numpy==2.5.4
+scipy==1.18.1
+scikit-learn==1.7.2        # TargetEncoder, MissingIndicator, root_mean_squared_error
+PyYAML==6.0.3
+optuna==5.0.0              # hyperparameter tuning
+xgboost==3.4.1
+joblib==1.6.0              # saving fitted pipelines
+matplotlib==3.10.6         # plots of the explanations (src/explain.py) and the notebooks
+shap==0.54.1               # SHAP explanations: final classifier (src/explain.py), OOF (classification/automated_explainability.py), regression (regression/explain.py)
+lime==0.2.0.1              # LIME explanations (src/explain.py, classification/automated_explainability.py)
 
 # Notebooks (notebooks/)
-ipykernel>=6.0             # [7.4.0]
-seaborn>=0.12.2,<0.14       # exploration.ipynb; explicit hue palettes support 0.12/0.13
+ipykernel==7.4.0
+seaborn==0.12.2            # exploration.ipynb
+
+# Tests only: tests/test_pipeline.py checks the project's CountEncoder against the library
+category-encoders==2.11.1

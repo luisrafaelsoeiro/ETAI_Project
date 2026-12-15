@@ -11,11 +11,13 @@ Workflow, per task (every choice comes from config.yaml):
     -> no-model floor and temporal cross-validation of the configured pipeline (every metric)
     -> optional Optuna tuning with nested cross-validation (on the selection metric)
     -> out-of-fold report -> refit the selected pipeline on all development rows
-    -> scoreboard row -> (classification, when explain.enabled) explanations of the final model
-    -> optional historical holdout report (only when test_set.evaluate is true)
+    -> scoreboard row -> optional historical holdout report (only when test_set.evaluate is true)
     -> save the fitted pipeline, reload it and check it -> predictions for test.csv -> run report
+    -> (classification) optional explanations: of the final model (explain.enabled) and OOF
+       (classification.explainability.enabled). They run last; a failure only warns.
 """
 import argparse
+import warnings
 from copy import deepcopy
 from shutil import copy2
 from datetime import datetime
@@ -31,9 +33,23 @@ from src.evaluate import (
 from src.pipeline import (
     build_pipeline, imputer_label, load_pipeline, predict_new_records, prepare_task_data, save_pipeline,
 )
-from src.results import save_conditional_spend, save_predictions, save_run, save_scores
+from src.results import save_conditional_spend, save_predictions, save_preprocessing_recipe, save_run, save_scores
 from src.tasks import TASKS, get_task
 from src.tuning import inner_temporal_folds, nested_cross_validate, nested_cv_report, tune_pipeline, tuning_report
+
+
+TESTED_PYTHON = (3, 12)                        # requirements.txt / requirements-lock.txt
+
+
+def check_python_version(tested=TESTED_PYTHON) -> bool:
+    """Warns (never stops) when Python's minor version is not the one the pinned libraries
+    were tested on. Returns True when it matches."""
+    import sys
+    if sys.version_info[:2] == tuple(tested):
+        return True
+    warnings.warn(f"Python {sys.version_info.major}.{sys.version_info.minor} is running; the pinned "
+                  f"libraries were tested on Python {tested[0]}.{tested[1]}.", RuntimeWarning)
+    return False
 
 
 def load_config(path: str = "config.yaml") -> dict:
@@ -50,10 +66,13 @@ def validation_summary(data: dict) -> str:
     schema = schema[schema["step"].str.startswith("schema")]
     flagged = ", ".join(f"{r.column} {r.values}" for r in schema.itertuples()) or "none"
     removed = ", ".join(f"{r.rule} {r.rows_removed}" for r in reports["training_rows"].itertuples())
+    empty_months = ", ".join(f"{r.file} {r.months_without_purchases}"
+                             for r in reports["months_without_purchases"].itertuples())
     return (f"Placeholders in train.csv: {placeholders}\n"
             f"Schema validation: {int(schema['values'].sum())} values flagged ({flagged})\n"
             f"customer_id validation: {int(reports['customer_ids']['rows'].sum())} problems\n"
             f"Training rows removed: {removed}\n"
+            f"Months without purchases: {empty_months}\n"
             f"Development rows: {len(data['X_dev'])}   historical holdout rows: {len(data['X_test'])}   "
             f"test.csv rows: {len(data['X_kaggle'])}")
 
@@ -202,6 +221,7 @@ def run_task(config: dict, task: str, run: str) -> pd.DataFrame:
            "encoder": prep_cfg["encoder"], "scaler": prep_cfg["scaler"], "anomaly": anomaly,
            "transform": prep_cfg.get("numeric_transform", "none"),
            "imputer": imputer_label(prep_cfg),
+           "preprocessing_hash": save_preprocessing_recipe(output.get("results_dir", "results"), prep_cfg),
            "params": str(model_cfg.get("params")), "tuned_params": str(study.best_params) if study else "",
            "metric": metric, "tuning_metric": tuning_metric if study else "",
            "threshold": task_cfg.get("threshold", 0.5) if task == "classification" else None,
@@ -213,30 +233,21 @@ def run_task(config: dict, task: str, run: str) -> pd.DataFrame:
     if protocol is not None:
         row["protocol"] = protocol
     runs = save_scores(output.get("scoreboard", "results/runs.csv"), row)
-    if "imputer" in runs:
-        runs["imputer"] = runs["imputer"].fillna("-")          # runs saved before the imputer was recorded
+    for column in ("imputer", "preprocessing_hash"):          # runs saved before the column existed
+        if column in runs:
+            runs[column] = runs[column].fillna("-")
     comparable = runs[(runs["task"] == task) & (runs["metric"] == metric)]
     if protocol is not None:
         comparable = comparable[comparable["protocol"] == protocol]
     board = (comparable
              .assign(anomaly=lambda r: r["anomaly"].fillna("none"))     # runs saved before the column existed
              .sort_values("mean", ascending=not higher)
-             .reindex(columns=["run", "model", "tuned", "encoder", "scaler", "transform", "anomaly", "imputer", "mean", "std", "untuned", "floor"])
+             .reindex(columns=["run", "model", "tuned", "encoder", "scaler", "transform", "anomaly", "imputer",
+                       "preprocessing_hash", "mean", "std", "untuned", "floor"])
              .rename(columns={"mean": metric}).head(10)
              .to_string(index=False, float_format=lambda v: f"{v:.4f}"))
     print(f"\nScoreboard ({task}, best first)\n{board}")
     report += f"\nScoreboard ({task}, best first):\n{board}\n"
-
-    # 5b. Explanations of the final model (notebook 14) -----------------------------------
-    explain_cfg = config.get("explain") or {}
-    if task == "classification" and explain_cfg.get("enabled", False):
-        from src.explain import choose_rows, explain_global, explain_rows
-        explain_dir = Path(output.get("results_dir", "results")) / f"explain_{run}"
-        explanations = explain_global(final_model, X_dev, y_dev, folds, explain_cfg, prep_cfg, metric, explain_dir)
-        rows = choose_rows(final_model, X_dev, data["extras_dev"][config["data"]["id_column"]], explain_cfg)
-        explanations += explain_rows(final_model, X_dev, rows, explain_cfg, prep_cfg, explain_dir)
-        print(explanations)
-        report += explanations
 
     # 6. Historical holdout report for the chosen model ----------------------------------
     if config["test_set"].get("evaluate", False):
@@ -244,8 +255,11 @@ def run_task(config: dict, task: str, run: str) -> pd.DataFrame:
             data["y_test"], package.evaluate.predict_for_report(final_model, data["X_test"]), **report_args)
         print("\n" + holdout)
         report += "\n" + holdout
+    fit_description = f"{model_cfg['type']}, development refit on {len(X_dev)} rows"
     if config["test_set"].get("refit_on_all_rows", False):
         final_model = final_pipeline.fit(data["X_labelled"], data["y_labelled"])
+        fit_description = (f"{model_cfg['type']}, delivery refit on {len(data['X_labelled'])} labelled rows "
+                           "(gap included)")
         refit = f"Delivery refit on all {len(data['X_labelled'])} eligible labelled rows, including the gap."
         report += refit + "\n"
 
@@ -291,6 +305,9 @@ def run_task(config: dict, task: str, run: str) -> pd.DataFrame:
         with open(run_dir / "experiment_config.yaml", "w", encoding="utf-8") as file:
             yaml.safe_dump(experiment_config, file, sort_keys=False)
         frozen_config = deepcopy(config)
+        # The holdout flags are options of this run, not of the frozen experiment:
+        # finalize_classification.py requires both false.
+        frozen_config["test_set"]["evaluate"] = frozen_config["test_set"]["refit_on_all_rows"] = False
         frozen_task = frozen_config["classification"]
         frozen_task["threshold_policy"]["mode"] = "fixed"
         frozen_task["tuning"]["enabled"] = False
@@ -312,18 +329,48 @@ def run_task(config: dict, task: str, run: str) -> pd.DataFrame:
     report += saved + "\n"
 
     # 8. Run report -------------------------------------------------------------------------
-    path = save_run(output.get("results_dir", "results"), run, task, config, report, imputer_label(prep_cfg))
+    results_dir = output.get("results_dir", "results")
+    path = save_run(results_dir, run, task, config, report, imputer_label(prep_cfg))
     print(f"\n{refit}\n{saved}\nFull report: {path}")
 
-    # 9. Optional development-only explainability. Artifacts are saved first,
-    # so a missing optional dependency never destroys the trained model or CSV.
+    # 9. Optional explanations. They run after the model, the predictions and the report are
+    # saved, and a failure only warns: it never costs the model, the CSV or the next task.
+    explained = ""
+    explain_cfg = config.get("explain") or {}
+    final_explanations = task == "classification" and explain_cfg.get("enabled", False)
+    explain_dir = Path(results_dir) / f"explain_{run}"
+    oof_dir = run_dir / "explainability"
+    if final_explanations:
+        # The saved model (notebook 14). Each method that fails is listed in the report.
+        try:
+            from src.explain import explain_final_model
+            explained += explain_final_model(final_model, X_dev, y_dev, folds,
+                                             data["extras_dev"][config["data"]["id_column"]],
+                                             explain_cfg, prep_cfg, metric, explain_dir, fit_description,
+                                             str(oof_dir) if explain else None)
+        except Exception as exc:                       # e.g. a missing plotting library
+            warnings.warn(f"Final-model explanations failed ({type(exc).__name__}: {exc}).", RuntimeWarning)
+            explained += f"\nFinal-model explanations FAILED ({type(exc).__name__}: {exc}).\n"
+        print(explained)
     if explain:
-        from classification.automated_explainability import archive_and_explain, fixed_oof_table
-        explain_oof = nested_oof if nested_oof is not None else fixed_oof_table(
-            oof, y_dev, dates, folds, fold_models)
-        archive_and_explain(run_dir, X_dev, y_dev, dates, folds, fold_models,
-                            explain_oof, task_cfg["explainability"], model_cfg["type"])
-        print(f"Explainability: {run_dir / 'explainability'}", flush=True)
+        # Development-only OOF explanations of the original fold models.
+        try:
+            from classification.automated_explainability import archive_and_explain, fixed_oof_table
+            explain_oof = nested_oof if nested_oof is not None else fixed_oof_table(
+                oof, y_dev, dates, folds, fold_models)
+            archive_and_explain(run_dir, X_dev, y_dev, dates, folds, fold_models,
+                                explain_oof, task_cfg["explainability"], model_cfg["type"],
+                                str(explain_dir) if final_explanations else None)
+            line = f"OOF explanations (development fold models, validation rows): {oof_dir}"
+        except Exception as exc:                       # optional: never stops the run
+            warnings.warn(f"OOF explainability failed ({type(exc).__name__}: {exc}); the model, "
+                          "predictions and report were saved before it.", RuntimeWarning)
+            line = (f"OOF explanations FAILED ({type(exc).__name__}: {exc}); "
+                    f"see {oof_dir / 'status.json'}")
+        print(line, flush=True)
+        explained += "\n" + line + "\n"
+    if explained:
+        save_run(results_dir, run, task, config, report + explained, imputer_label(prep_cfg))
     return prediction_table
 
 
@@ -334,6 +381,7 @@ def main():
     parser.add_argument("--refit-on-all-rows", action="store_true",
                         help="After development evaluation, refit on all eligible labelled rows for delivery.")
     args = parser.parse_args()
+    check_python_version()
 
     config = load_config(args.config)
     if args.refit_on_all_rows:

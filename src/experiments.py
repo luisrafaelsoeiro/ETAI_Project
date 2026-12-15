@@ -219,11 +219,12 @@ def imputer_model_comparison(config, task, data=None, names=None, regression_see
     seeing the categories (B2) and with multiple imputation (B1). Regression scores are averaged
     over model seeds WITHIN each fold. Every variant is compared with the median on the same
     folds: descriptively (`paired_comparison`) and with the corrected paired t-test
-    (`corrected_paired_test`, an approximation on expanding windows). Returns
+    (`corrected_paired_test`, i.e. `corrected_ttest`: an approximation on expanding windows),
+    with a Holm-adjusted p-value across the variants (`corrected_p_holm`). Returns
     {"scores": per variant / seed / fold, "summary": one row per variant}.
     """
     import time
-    from src.evaluate import corrected_paired_test, fold_test_train_ratio
+    from src.evaluate import corrected_paired_test, fold_test_train_ratio, holm_adjust
     data = data or prepare_task_data(config, task)
     package = TASKS[task]
     metric = config[task]["selection_metric"]
@@ -259,7 +260,10 @@ def imputer_model_comparison(config, task, data=None, names=None, regression_see
                         **paired_comparison(values, reference, higher),
                         "corrected_t": corrected["t"], "corrected_p": corrected["p_value"],
                         "test_train_ratio": ratio})
-    return {"scores": scores, "summary": pd.DataFrame(summary)}
+    summary = pd.DataFrame(summary)
+    others = summary["variant"] != "median"                 # the reference is not tested against itself
+    summary.loc[others, "corrected_p_holm"] = holm_adjust(summary.loc[others, "corrected_p"])
+    return {"scores": scores, "summary": summary}
 
 
 def mask_numeric_values(X: pd.DataFrame, columns, rows, n: int, seed: int):

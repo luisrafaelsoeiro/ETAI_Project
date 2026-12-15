@@ -75,6 +75,8 @@ class AutomatedExplainabilityTests(unittest.TestCase):
             for name in ['shap_values.csv','shap_importance.csv','shap_summary.png','shap_beeswarm.png','status.json']:
                 self.assertTrue((out/name).is_file())
             rows=pd.read_csv(out/'shap_values.csv'); self.assertEqual(rows.position.nunique(),6)
+            self.assertTrue(rows.scope.str.startswith('development OOF').all())
+            self.assertIn('results/explain_<run>/',(out/'README.md').read_text(encoding='utf-8'))
             self.assertTrue(set(rows.position)<=set(oof.position)); saved=load_pipeline(Path(d)/'explainability_models/fold_1.joblib')
             np.testing.assert_allclose(saved.predict_proba(self.X.iloc[self.folds[0][1]]),models[0].predict_proba(self.X.iloc[self.folds[0][1]]))
     @unittest.skipUnless(importlib.util.find_spec('shap'),'SHAP not installed')
@@ -97,5 +99,21 @@ class AutomatedExplainabilityTests(unittest.TestCase):
             out=run_explanations(d,self.X,self.y,self.dates,self.folds,models,oof,{'shap':False,'lime':True,'lime_samples_per_fold':1,'lime_num_samples':100,'lime_background_samples':20},'logistic_regression')
             p=pd.read_csv(out/'lime_profiles.csv'); self.assertEqual(len(p),3)
             self.assertTrue(set(p.position)<=set(oof.position)); self.assertTrue((out/'lime_explanations.csv').exists())
+
+    @unittest.skipUnless(importlib.util.find_spec('shap'),'SHAP not installed')
+    def test_lime_failure_keeps_shap(self):
+        """Point 1: one method failing keeps the other's files; status 'partial'; then raises."""
+        import json
+        import classification.automated_explainability as ae
+        oof,models=self.fixed()
+        with tempfile.TemporaryDirectory() as d:
+            with patch.object(ae,'_calculate_lime',side_effect=RuntimeError('no lime')):
+                with self.assertRaises(RuntimeError):
+                    run_explanations(d,self.X,self.y,self.dates,self.folds,models,oof,{'shap':True,'lime':True,'background_samples':4,'explain_samples_per_fold':2,'shap_permutations':1},'logistic_regression')
+            out=Path(d)/'explainability'
+            self.assertTrue((out/'shap_values.csv').is_file())
+            status=json.loads((out/'status.json').read_text(encoding='utf-8'))
+            self.assertEqual(status['state'],'partial'); self.assertEqual(status['methods']['shap'],'complete')
+            self.assertTrue(status['methods']['lime'].startswith('failed'))
 
 if __name__=='__main__': unittest.main(verbosity=2)

@@ -16,6 +16,37 @@ from src.data import load_data
 HISTORY_POLICIES = ("frozen", "growing")
 
 
+class HistorySource:
+    """The prepared train.csv purchases (`prepare_table` output, before any row is dropped)
+    that a `CustomerHistoryFiller` may look up, with every target column removed.
+
+    Built once -- by `prepare_task_data`, or by `task_preprocessing_config` when it is given
+    none -- and shared, never copied: deepcopy (recipes, sklearn clone) returns the same
+    object, so a fit never reloads or re-prepares a file.
+    """
+
+    def __init__(self, table: pd.DataFrame, target_columns=()):
+        self.table = table.drop(columns=[c for c in target_columns if c in table.columns])
+
+    @classmethod
+    def from_config(cls, config: dict) -> "HistorySource":
+        """Load and prepare `data.train_path` -- once, when a recipe is built without one."""
+        raw = load_data(config["data"]["train_path"], config["diagnostics"].get("placeholder_tokens"))
+        table, _ = prepare_table(raw, config)
+        return cls(table, config["data"].get("target_columns", []))
+
+    def __deepcopy__(self, memo):
+        return self
+
+    def __eq__(self, other):
+        return isinstance(other, HistorySource) and (self is other or self.table.equals(other.table))
+
+    __hash__ = object.__hash__
+
+    def __repr__(self):
+        return f"HistorySource({len(self.table)} prepared training purchases)"
+
+
 class CustomerHistoryFiller(TransformerMixin, BaseEstimator):
     """Fills gaps from the same customer's strictly earlier train.csv purchases (predictors only).
 
@@ -31,8 +62,10 @@ class CustomerHistoryFiller(TransformerMixin, BaseEstimator):
     Every lookup still needs the same customer and a strictly earlier date, so no policy lets
     a row see its own future. Earlier unlabelled purchases / non-returners remain usable for
     regression: the reference file supplies predictors, never targets. Dates/IDs remain context
-    columns; the subsequent ColumnTransformer selects predictors only. Loading happens at fit;
-    prediction uses the stored target-free history only.
+    columns; the subsequent ColumnTransformer selects predictors only.
+    The source is `config["source"]`, a `HistorySource` built once with the recipe: fit only
+    cuts it by the policy above (no file is read); prediction uses the stored target-free
+    history only.
     """
 
     def __init__(self, config):
@@ -47,18 +80,21 @@ class CustomerHistoryFiller(TransformerMixin, BaseEstimator):
             raise ValueError(f"Unknown customer_history policy: {policy}. Options: {list(HISTORY_POLICIES)}")
         if X.empty or X[date].isna().any():
             raise ValueError("History fitting requires non-missing training dates.")
+        source = cfg.get("source")
+        if not isinstance(source, HistorySource):
+            raise ValueError("No history source: build the recipe with task_preprocessing_config, "
+                             "or put a HistorySource under customer_history['source'].")
         self.cutoff_ = X[date].max()                                   # last training date
         self.history_end_ = (self.cutoff_ + pd.Timedelta(days=rules.get("lookahead_days", 0))
                              if policy == "frozen" else None)          # None: no end (growing)
-        raw = load_data(cfg["data"]["train_path"], cfg["diagnostics"].get("placeholder_tokens"))
-        source, _ = prepare_table(raw, cfg)
         columns = list(dict.fromkeys([
             cfg["data"]["id_column"], rules["key"], date, rules["order_column"],
             *rules.get("last_observed_columns", []),
             *([rules["previous_purchase_gap"]] if rules.get("previous_purchase_gap") else []),
         ]))
-        kept = source[date].notna() if self.history_end_ is None else source[date] <= self.history_end_
-        self.history_ = source.loc[kept, columns].copy()
+        table = source.table
+        kept = table[date].notna() if self.history_end_ is None else table[date] <= self.history_end_
+        self.history_ = table.loc[kept, columns].copy()
         self.feature_names_in_ = X.columns.to_numpy()
         self.n_features_in_ = X.shape[1]
         return self

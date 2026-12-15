@@ -232,25 +232,28 @@ def fold_test_train_ratio(folds) -> float:
 
 def corrected_paired_test(scores_a, scores_b, test_train_ratio: float, higher_is_better: bool = True) -> dict:
     """
-    Corrected paired t-test (Nadeau & Bengio, 2003) for two options scored on the same folds,
-    positive when A is better. Folds share most of their training rows, so their scores are
-    correlated and the plain t-test is overconfident: the variance of the differences is
-    inflated by `test_train_ratio` (`fold_test_train_ratio`).
-
-    For this project it is an APPROXIMATION reported next to `paired_comparison`, not a
-    verdict: the correction was derived for random resampling, while expanding temporal
-    windows overlap even more (fold k's training rows contain fold k-1's) and their ratio
-    changes from fold to fold (the mean is used). With 5 folds the test has little power, so a
-    large p-value means "no evidence of a difference", never "equivalent".
+    `corrected_ttest` given the mean validation/training ratio instead of the folds (kept for
+    `src/experiments.py` and notebook 09). Returns its old keys: `mean_advantage` (positive
+    when A is better), `corrected_se`, `t`, `p_value`, `test_train_ratio`. Zero-variance
+    differences follow `corrected_ttest`: p = NaN unless the mean difference is zero.
     """
-    a, b = np.asarray(scores_a, dtype=float), np.asarray(scores_b, dtype=float)
-    diffs = a - b if higher_is_better else b - a
-    k = len(diffs)
-    se = np.sqrt((1 / k + test_train_ratio) * diffs.var(ddof=1)) if k > 1 else np.nan
-    t = float(diffs.mean() / se) if se and se > 0 else 0.0
-    p_value = float(2 * stats.t.sf(abs(t), df=k - 1)) if k > 1 else np.nan
-    return {"mean_advantage": float(diffs.mean()), "corrected_se": float(se), "t": t, "p_value": p_value,
-            "test_train_ratio": float(test_train_ratio)}
+    result = corrected_ttest(scores_a, scores_b, higher_is_better=higher_is_better, test_train_ratio=test_train_ratio)
+    k, variance = result["n_folds"], result["std_difference"] ** 2
+    se = float(np.sqrt((1 / k + test_train_ratio) * variance)) if k > 1 else np.nan
+    return {"mean_advantage": result["mean_advantage"], "corrected_se": se, "t": result["t_statistic"],
+            "p_value": result["p_value"], "test_train_ratio": float(test_train_ratio)}
+
+
+def holm_adjust(p_values) -> np.ndarray:
+    """Holm-adjusted p-values, in the input order, for several options tested against one
+    reference (missing p-values stay missing and are not counted)."""
+    p = np.asarray(p_values, dtype=float)
+    adjusted = np.full(p.shape, np.nan)
+    valid = np.flatnonzero(np.isfinite(p))
+    order = valid[np.argsort(p[valid], kind="stable")]
+    m = len(order)
+    adjusted[order] = np.maximum.accumulate(np.minimum(1, p[order] * np.arange(m, 0, -1)))
+    return adjusted
 
 
 def paired_comparison(scores_a, scores_b, higher_is_better: bool = True) -> dict:
@@ -277,13 +280,21 @@ def paired_comparison(scores_a, scores_b, higher_is_better: bool = True) -> dict
             "consistent_gain": bool(len(diffs) >= 2 and wins == len(diffs))}
 
 
-def corrected_ttest(scores_a, scores_b, folds, higher_is_better: bool = True, alpha: float = 0.05) -> dict:
+def corrected_ttest(scores_a, scores_b, folds=None, higher_is_better: bool = True, alpha: float = 0.05,
+                    test_train_ratio: float = None) -> dict:
     """
-    The project's decision rule for two options scored on the same folds: the corrected
-    resampled t-test of Nadeau & Bengio (2003). The folds share training rows, so a plain
-    paired t-test is over-confident; the variance of the fold differences is inflated by
-    1/k + n_validation/n_train (mean ratio over the `folds`, which are the
-    (train_positions, validation_positions) pairs the scores came from).
+    The project's single statistical test for two options scored on the same folds (both
+    tasks; `corrected_paired_test` and `classification.selection.corrected_pvalue` call it):
+    the corrected resampled t-test of Nadeau & Bengio (2003). The folds share training rows,
+    so a plain paired t-test is over-confident; the variance of the fold differences is
+    inflated by 1/k + n_validation/n_train, with the MEAN ratio over the `folds` (the
+    (train_positions, validation_positions) pairs the scores came from), or
+    `test_train_ratio` when the folds are not at hand.
+
+    Temporal folds: the correction was derived for random resampling. Expanding windows are
+    more dependent (each training set contains the previous one) and their ratio changes from
+    fold to fold, so the p-value is an approximation that is still somewhat optimistic. With
+    few folds the test also has little power.
 
     Returns `paired_comparison`'s summary (positive = A better, for every metric) plus
     `t_statistic`, `p_value` (two-sided) and `adopt`: True only for a real gain -- A better on
@@ -292,11 +303,16 @@ def corrected_ttest(scores_a, scores_b, folds, higher_is_better: bool = True, al
     every fold, or fewer than two folds) gives `adopt` False.
     """
     summary = paired_comparison(scores_a, scores_b, higher_is_better)
-    folds = list(folds)
-    if len(folds) != summary["n_folds"]:
-        raise ValueError(f"{summary['n_folds']} paired scores but {len(folds)} folds.")
     k = summary["n_folds"]
-    ratio = np.mean([len(validation) / len(train) for train, validation in folds])
+    if folds is not None:
+        folds = list(folds)
+        if len(folds) != k:
+            raise ValueError(f"{k} paired scores but {len(folds)} folds.")
+        ratio = fold_test_train_ratio(folds)
+    elif test_train_ratio is not None:
+        ratio = float(test_train_ratio)
+    else:
+        raise ValueError("corrected_ttest needs the folds or their test_train_ratio.")
     variance = summary["std_difference"] ** 2 if k > 1 else np.nan
     if k < 2:
         t_statistic, p_value = np.nan, np.nan
@@ -306,4 +322,5 @@ def corrected_ttest(scores_a, scores_b, folds, higher_is_better: bool = True, al
         t_statistic = summary["mean_advantage"] / np.sqrt((1 / k + ratio) * variance)
         p_value = float(2 * student_t.sf(abs(t_statistic), k - 1))
     adopt = bool(summary["mean_advantage"] > 0 and np.isfinite(p_value) and p_value < alpha)
-    return {**summary, "t_statistic": float(t_statistic), "p_value": float(p_value), "alpha": alpha, "adopt": adopt}
+    return {**summary, "t_statistic": float(t_statistic), "p_value": float(p_value), "alpha": alpha, "adopt": adopt,
+            "test_train_ratio": float(ratio)}

@@ -6,10 +6,12 @@ Cleaning rules shared by both tasks -- the diagnosis of preprocessing.ipynb turn
     fill, flags, date parts, ratios, redundant columns, the customer-table join. They learn
     nothing from the data and keep every row, so they run on train.csv AND test.csv.
   - history rule (`fill_from_customer_history`, run after `prepare_table`): gaps filled from
-    the same customer's earlier purchases in an explicit training source. Prediction rows
-    never supply history to one another. Nothing is fitted here, and every row is kept.
-  - training-data decision (`drop_training_rows`): removes almost-empty rows and duplicates
-    from the labelled training file only, before the dev/test split.
+    the same customer's earlier purchases in an explicit training source, then the ratios
+    that read a filled column are recomputed. Prediction rows never supply history to one
+    another. Nothing is fitted here, and every row is kept.
+  - training-data decision (`drop_training_rows`): removes almost-empty rows, rows without a
+    valid date or label, and duplicates from the labelled training file only, before the
+    dev/test split, judged on the raw rows.
 
 All rules come from config.yaml (`diagnostics`, `customers`, `schema`, `dtypes`).
 Row expressions use the pandas Python engine explicitly to avoid platform-dependent
@@ -191,6 +193,10 @@ def add_customer_features(df: pd.DataFrame, clientes: pd.DataFrame, customers_co
     return out
 
 
+# names inside a derived-feature expression that are not columns
+_EXPRESSION_WORDS = {"abs", "sqrt", "log", "log1p", "exp", "and", "or", "not", "True", "False", "dt", "year"}
+
+
 def fill_from_customer_history(df: pd.DataFrame, history: pd.DataFrame, diagnostics_config: dict,
                                id_column: str = "id"):
     """
@@ -201,7 +207,8 @@ def fill_from_customer_history(df: pd.DataFrame, history: pd.DataFrame, diagnost
         that purchase is in the data and is the immediately previous one (its prior purchase
         count is exactly one lower);
     then `recompute_rules` run again, so values that follow from a filled one (the mean gap
-    between purchases) are recovered too.
+    between purchases) are recovered too, and the `derived_features` that read a changed
+    column (overdue_ratio, gap_variability, ...) are recomputed on the filled row.
 
     `history` is the explicit, authorised source, prepared by `prepare_table` and not yet
     filled: train.csv only for Kaggle/new predictions. `df` is never added to that source.
@@ -264,6 +271,24 @@ def fill_from_customer_history(df: pd.DataFrame, history: pd.DataFrame, diagnost
     recomputed = apply_recompute_rules(out, usable)
     report = pd.concat([pd.DataFrame(report), recomputed.assign(step="recomputed after the history fill")],
                        ignore_index=True)
+
+    # Ratios were computed by clean_dataset before this fill: recompute those that read a
+    # column the fill just changed (e.g. overdue_ratio, gap_variability), on the same row.
+    changed = set(report.loc[report["values"] > 0, "column"])
+    stale = {}
+    for name, spec in diagnostics_config.get("derived_features", {}).items():
+        expression = spec if isinstance(spec, str) else " ".join([spec["expression"], spec.get("when", "")])
+        used = set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", expression))
+        if name in out.columns and used & changed and not used - _EXPRESSION_WORDS - set(out.columns):
+            stale[name] = spec
+    if stale:
+        before = out[list(stale)].copy()
+        out = add_derived_features(out, stale)
+        derived = [{"step": "derived feature recomputed after the history fill", "column": name,
+                    "values": int((~(out[name].eq(before[name]) | (out[name].isna() & before[name].isna()))).sum()),
+                    "rule": stale[name] if isinstance(stale[name], str) else stale[name]["expression"]}
+                   for name in stale]
+        report = pd.concat([report, pd.DataFrame(derived)], ignore_index=True)
     if len(out) != len(df) or not out.index.equals(df.index):
         raise AssertionError("fill_from_customer_history must keep every row, in the same order.")
     return out, report[report["values"] > 0].reset_index(drop=True)
@@ -274,13 +299,13 @@ def clean_dataset(df: pd.DataFrame, diagnostics_config: dict):
     Applies the diagnosis as stateless rules. Row-preserving -- same rows, same order --
     and target-agnostic, so it runs unchanged on train.csv and on test.csv.
 
+    Expects the output of `validate_schema` (called by `prepare_table`): standardised column
+    names and a parsed date column. Neither is redone here.
+
     Returns (clean_df, report) where report counts every value each step changed.
     """
-    out = standardize_columns(df, diagnostics_config.get("column_renames", {}))
-
+    out = df.copy()
     date_column = diagnostics_config.get("date_column")
-    if date_column and date_column in out.columns:
-        out[date_column] = pd.to_datetime(out[date_column], errors="coerce")
 
     reports = [
         flag_invalid_values(out, diagnostics_config),
@@ -332,32 +357,63 @@ def generated_columns(diagnostics_config: dict, customers_config: dict = None) -
     return columns
 
 
-def drop_training_rows(df: pd.DataFrame, diagnostics_config: dict, id_column: str = None, customers_config: dict = None):
+def drop_training_rows(df: pd.DataFrame, diagnostics_config: dict, id_column: str = None, customers_config: dict = None,
+                       raw: pd.DataFrame = None, schema_config: dict = None):
     """
-    TRAINING DATA ONLY, before the dev/test split. Removes:
+    TRAINING DATA ONLY, before the dev/test split. Removes, in this order:
       - almost-empty rows: every column of the purchase file except the preserved ones
         (ids, target) is missing, so imputing them would invent a whole purchase;
+      - rows without a valid purchase date (missing, unparseable or outside the schema
+        range, e.g. in the future): they can't be placed in a temporal fold or a history;
+      - rows with an invalid label (`invalid_label_columns`, e.g. repeat_purchase_90d not
+        0/1): present in the file but rejected by `validate_schema`. Labels are never imputed;
       - exact duplicate rows (ignoring the id) and repeated ids, keeping the first.
+
+    Every rule is judged on `raw` when it is given: the same training file with standardised
+    names only, before any cleaning, so cleaning can't create or hide a duplicate. Its rows
+    are matched to `df` by index (`prepare_table` keeps it). Without `raw`, the rules read
+    `df` itself (an invalid label is then already NaN and is not detected here).
+    `schema_config` gives the date range and the label checks (config.yaml -> `schema`).
 
     Never call this on data we predict for: every Kaggle id needs a prediction.
     Returns (df, report).
     """
+    source = df if raw is None else raw.loc[df.index]
+    # `df` is already validated (and has lost the redundant columns the schema requires)
+    validated = validate_schema(source, schema_config)[0] if raw is not None and schema_config else source
+
     preserved = set(diagnostics_config.get("almost_empty_preserved_columns", []))
     ignored = preserved | generated_columns(diagnostics_config, customers_config)
-    checked = [c for c in df.columns if c not in ignored]
-    almost_empty = df[checked].isna().all(axis=1)
-    out = df.loc[~almost_empty]
+    checked = [c for c in source.columns if c not in ignored]
+    almost_empty = source[checked].isna().all(axis=1)
+    keep = ~almost_empty
 
-    non_id_columns = [c for c in out.columns if c != id_column]
-    exact_duplicates = out.duplicated(subset=non_id_columns, keep="first")
-    out = out.loc[~exact_duplicates]
+    date_column = diagnostics_config.get("date_column")
+    if date_column and date_column in validated.columns:
+        no_date = keep & pd.to_datetime(validated[date_column], errors="coerce").isna()
+    else:
+        no_date = pd.Series(False, index=source.index)
+    keep &= ~no_date
 
-    repeated_ids = out.duplicated(subset=id_column, keep="first") if id_column in out.columns else pd.Series(False, index=out.index)
-    out = out.loc[~repeated_ids]
+    label_columns = [c for c in diagnostics_config.get("invalid_label_columns", []) if c in source.columns]
+    invalid_label = keep & (source[label_columns].notna() & validated[label_columns].isna()).any(axis=1)
+    keep &= ~invalid_label
+
+    non_id_columns = [c for c in source.columns if c != id_column]
+    exact_duplicates = keep & source.loc[keep].duplicated(subset=non_id_columns, keep="first").reindex(source.index, fill_value=False)
+    keep &= ~exact_duplicates
+
+    if id_column in source.columns:
+        repeated_ids = keep & source.loc[keep].duplicated(subset=id_column, keep="first").reindex(source.index, fill_value=False)
+    else:
+        repeated_ids = pd.Series(False, index=source.index)
+    keep &= ~repeated_ids
 
     report = pd.DataFrame([
         {"rule": "almost-empty rows", "rows_removed": int(almost_empty.sum())},
+        {"rule": "no valid purchase date", "rows_removed": int(no_date.sum())},
+        {"rule": "invalid label", "rows_removed": int(invalid_label.sum())},
         {"rule": "exact duplicates (ignoring id)", "rows_removed": int(exact_duplicates.sum())},
         {"rule": "repeated ids", "rows_removed": int(repeated_ids.sum())},
     ])
-    return out.copy(), report
+    return df.loc[keep.to_numpy()].copy(), report

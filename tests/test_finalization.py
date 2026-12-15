@@ -93,7 +93,9 @@ class FinalizationTests(unittest.TestCase):
         frozen=deepcopy(self.frozen); frozen['classification']['threshold']=threshold
         pipe=ThresholdClassifier(Pipeline([('model',LogisticRegression(C=.25))]),threshold=threshold)
         oof=pd.DataFrame({'position':va,'date':dates.iloc[va].to_numpy(),'y':y.iloc[va].to_numpy(), 'fold':1,'probability':prob,'threshold':threshold,'prediction':(prob>=threshold).astype(int)})
+        gap=pd.DataFrame({'x':[9.]}); gy=pd.Series([1])
         data={'X_dev':X,'y_dev':y,'extras_dev':pd.DataFrame({'date':dates}), 'X_test':hold,'y_test':hy,
+              'X_labelled':pd.concat([X,gap,hold],ignore_index=True),'y_labelled':pd.concat([y,gy,hy],ignore_index=True),
               'X_kaggle':kag,'extras_kaggle':pd.DataFrame({'ID':[10,11,12]}),'kaggle_raw':kag,'clientes':None,'preprocessing_config':{}}
         prev=Path.cwd()
         with tempfile.TemporaryDirectory() as d:
@@ -116,6 +118,7 @@ class FinalizationTests(unittest.TestCase):
                     self.assertEqual(len(pd.read_csv(out/'locked_test_metrics.csv')),1)
                     self.assertEqual((out/'config_classification_final.yaml').read_bytes(),(run/'frozen_config.yaml').read_bytes())
                     self.assertTrue((out/'manifest.json').exists())
+                    self.assertEqual(__import__('json').loads((out/'manifest.json').read_text(encoding='utf-8'))['final_fit_n'],17)
                     # a comparison that disagrees with its own fold scores is rejected
                     pd.DataFrame({'validation_f1':[.70]},index=pd.Index([1],name='fold')).to_csv(run/f'{SELECTED}_fold_scores.csv')
                     with patch.object(sys,'argv',['finalize_classification.py','--run-dir',str(run),'--check-only']):

@@ -6,14 +6,13 @@ The final deployment threshold is a separate estimate from recent outer OOF rows
 from copy import deepcopy
 import numpy as np
 import pandas as pd
-from scipy.stats import t as student_t
 from sklearn.base import clone, BaseEstimator, TransformerMixin
 from sklearn.metrics import (f1_score, precision_score, recall_score, roc_auc_score,
                              brier_score_loss, log_loss, accuracy_score,
                              balanced_accuracy_score, average_precision_score)
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.frozen import FrozenEstimator
-from src.evaluate import recent_window_start
+from src.evaluate import corrected_ttest, holm_adjust, recent_window_start
 from src.tuning import inner_temporal_folds, tune_pipeline
 from classification.evaluate import SCORING
 
@@ -235,18 +234,17 @@ def threshold_policy_summary(per_fold, reference):
                      'folds_worse': int((g.f1 < ref.f1 - 1e-12).sum()),
                      'p_corrected': (corrected_pvalue(g.f1, ref.f1, ref.train_n, ref.validation_n)
                                      if name != reference else np.nan)})
-    return pd.DataFrame(rows).set_index('policy')
+    table = pd.DataFrame(rows).set_index('policy')
+    others = table.drop(index=[reference, 'hindsight'], errors='ignore')     # hindsight is a bound, not a policy
+    table['p_corrected_holm'] = pd.Series(holm_adjust(others.p_corrected), index=others.index)
+    return table
 
 
 def corrected_pvalue(a, b, train_n, validation_n):
-    """Approximate Nadeau-Bengio correction; expanding folds are not iid resamples."""
-    d = np.asarray(a)-np.asarray(b); k = len(d)
-    if k < 2: return np.nan
-    variance = d.var(ddof=1)
-    if variance <= 1e-24:
-        return 1.0 if np.isclose(d.mean(), 0) else np.nan
-    se = np.sqrt((1/k + np.mean(np.asarray(validation_n)/np.asarray(train_n)))*variance)
-    return float(2*student_t.sf(abs(d.mean()/se), k-1))
+    """The p-value of the project's corrected t-test (`src.evaluate.corrected_ttest`), with the
+    mean validation/training ratio of the folds' `train_n` / `validation_n`."""
+    ratio = float(np.mean(np.asarray(validation_n, dtype=float) / np.asarray(train_n, dtype=float)))
+    return corrected_ttest(np.asarray(a, dtype=float), np.asarray(b, dtype=float), test_train_ratio=ratio)['p_value']
 
 
 def comparison_table(results, reference='logistic_regression'):
@@ -262,9 +260,8 @@ def comparison_table(results, reference='logistic_regression'):
                      'p_vs_lr':corrected_pvalue(scores.validation_f1, ref.validation_f1, ref.train_n, ref.validation_n)})
     table = pd.DataFrame(rows).set_index('model').sort_values('f1', ascending=False)
     # Holm-adjusted exploratory p-values versus LR (excluding the reference).
-    valid = table.drop(index=reference).p_vs_lr.dropna().sort_values()
-    adjusted = np.maximum.accumulate(np.minimum(1, valid.to_numpy()*np.arange(len(valid),0,-1)))
-    table['p_vs_lr_holm'] = pd.Series(adjusted, index=valid.index)
+    others = table.drop(index=reference)
+    table['p_vs_lr_holm'] = pd.Series(holm_adjust(others.p_vs_lr), index=others.index)
     return table
 
 

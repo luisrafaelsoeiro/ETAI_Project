@@ -47,12 +47,16 @@ schema:
               purchase_count_90d, purchase_count_180d, purchase_count_365d,
               repeat_purchase_90d]
     date: [purchase_date]
+  # to_nan: an impossible value becomes NaN here. A purchase date outside the range (e.g. in
+  # the future) -> NaT: the training row is then dropped (drop_training_rows), a test.csv / new
+  # row is kept without a date. An invalid label -> NaN, never imputed: a bad
+  # repeat_purchase_90d drops the training row, a bad spend only leaves the regression rows
   ranges:
-    purchase_date: {min: "2010-01-01", max: today}
+    purchase_date: {min: "2010-01-01", max: today, to_nan: true}
     line_item_count: {min: 1}
     invoice_count_current_purchase: {min: 1}
-    repeat_purchase_90d: {min: 0, max: 1}
-    spend_next_90d: {min: 0}
+    repeat_purchase_90d: {min: 0, max: 1, to_nan: true}
+    spend_next_90d: {min: 0, to_nan: true}
   label_window:
     date_column: purchase_date
     label_columns: [repeat_purchase_90d, spend_next_90d]
@@ -113,8 +117,14 @@ diagnostics:
     - purchase_count_365d
     - spend_365d
 
+  # 1,000,000,000 is found in prior_mean_purchase_value and spend_365d only, but it is checked on
+  # every amount (counts, intervals, ids and the targets are not amounts of the purchase file)
   placeholder_values: [1000000000]
-  placeholder_columns: [prior_mean_purchase_value, spend_365d]
+  placeholder_columns: [total_payable, gross_total, net_total, total_tax, shipping_cost,
+                        global_discount_total, line_discount_total, cost, prior_total_spend,
+                        prior_mean_purchase_value, prior_std_purchase_value,
+                        prior_min_purchase_value, prior_max_purchase_value,
+                        spend_30d, spend_90d, spend_180d, spend_365d]
 
   consistency_rules:
     - {rule: "abs(gross_total - line_discount_total - global_discount_total - net_total) <= 0.05"}
@@ -294,6 +304,9 @@ diagnostics:
 
   # training only: rows where everything except these is missing are dropped (nb01 2.4)
   almost_empty_preserved_columns: [id, customer_id, repeat_purchase_90d]
+  # training only: a row whose label is present in the file but rejected by the schema
+  # (not 0/1) is dropped; a bad spend_next_90d is not listed, regression.row_filter skips it
+  invalid_label_columns: [repeat_purchase_90d]
 
 # Customer table (clientes.csv): master data, one row per customer, prepared by
 # src/customers.py -> prepare_customers and joined by add_customer_features. Every step is a rule
@@ -631,7 +644,10 @@ classification:
     fixed_0.5: {mode: fixed, threshold: 0.5}
     recent_oof_18m: {mode: recent_oof, months: 18}
     all_oof: {mode: oof}
-  # Optional end-of-run explanations from exact outer-fold estimators, development only.
+  # OUT-OF-FOLD explanations (classification/automated_explainability.py): SHAP and LIME of the
+  # original outer-fold models, on their validation rows, development only. Written last, to
+  # results/classification_<model>_<run>/explainability/; a failure only warns. Not the saved
+  # model: its explanations are the top-level `explain` block (section 7).
   explainability:
     enabled: true
     shap: true
@@ -846,8 +862,11 @@ regression:
         model__colsample_bytree: {type: float, low: 0.5, high: 1.0}
 
 # ---------------------------------------------------------------------------------------------
-# 7. EXPLANATIONS of the final classifier (`src/explain.py`, notebook 14): main.py explains the
-#    pipeline refit on all development rows, after the scoreboard, into results/explain_<run>/
+# 7. EXPLANATIONS of the SAVED classifier (`src/explain.py`, notebook 14): main.py explains the
+#    model that predicts test.csv (development refit, or delivery refit with refit_on_all_rows)
+#    after it is saved, into results/explain_<run>/; a failure only warns. SHAP and LIME are
+#    in-sample (development rows); permutation importance uses fold models. The out-of-fold
+#    explanations of the fold models are `classification.explainability`.
 # ---------------------------------------------------------------------------------------------
 explain:
   enabled: true

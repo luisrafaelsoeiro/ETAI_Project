@@ -29,18 +29,20 @@ Development comparison scores are means from 5 expanding-window temporal folds (
 Windows PowerShell:
 
 ```powershell
-py -3.11 -m venv .venv
+py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 ```
 
-macOS or Linux:
+macOS or Linux (Python 3.12):
 
 ```bash
-python -m venv .venv
+python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 ```
+
+Python 3.12 is the tested version (`main.py` warns on another one). `requirements.txt` pins the direct dependencies to the tested versions. For an exact rebuild of the tested environment, every transitive package included, install `requirements-lock.txt` instead (a freeze made on Windows).
 
 ```bash
 python main.py                          # both tasks
@@ -68,7 +70,7 @@ With both tasks, the per-purchase output gives the return probability, return de
 conditional on return, and `expected_spend_eur` (probability times conditional spend, with zero spend on
 non-return). A new purchase uses the same columns as `test.csv`.
 
-For each task, `main.py` loads and validates the data, cleans it, sets the locked test set aside, cross-validates the configured pipeline against a dummy baseline, optionally tunes it (Optuna + nested CV; for classification the notebook 07 protocol, archived in `results/classification_<model>_<run>/` for the finalisation), refits it, saves it, explains it (classification, `results/explain_<run>/`), and writes the test.csv predictions. `test_set.evaluate: true` reports the chosen models on the historical holdout (already observed by earlier runs); for delivery, `--refit-on-all-rows` refits on every eligible labelled purchase, including gap rows.
+For each task, `main.py` loads and validates the data, cleans it, sets the locked test set aside, cross-validates the configured pipeline against a dummy baseline, optionally tunes it (Optuna + nested CV; for classification the notebook 07 protocol, archived in `results/classification_<model>_<run>/` for the finalisation), refits it, saves it, writes the test.csv predictions and then, for classification, explains it: the saved model in `results/explain_<run>/` (SHAP and LIME in-sample, permutation importance on fold models) and the fold models out of fold in `results/classification_<model>_<run>/explainability/`. An explanation failure only warns. `test_set.evaluate: true` reports the chosen models on the historical holdout (already observed by earlier runs); for delivery, `--refit-on-all-rows` refits on every eligible labelled purchase, including gap rows.
 
 | Output (git-ignored) | Content |
 |---|---|
@@ -305,7 +307,7 @@ python finalize_classification.py --run-dir results/classification_logistic_regr
 python finalize_classification.py --run-dir results/classification_logistic_regression_<run>
 ```
 
-The check-only command verifies the selected model, the parameters against the best final trial, the threshold (recomputed from the archived OOF predictions with the run's threshold policy), the comparison against the fold scores, and the development folds, without fitting or scoring the holdout. It passes on run `20261209_094407_981322`. Run the final command only once the recipe is decided, on the run of the chosen recipe. The final command fits on 5,024 development rows, scores the 1,286 locked rows once, then refits the unchanged pipeline on 6,310 eligible labelled rows (the embargoed rows remain excluded). It generates the 986 Kaggle binary predictions in sample-submission ID order. It never uses the locked score for decisions. An exclusive local marker prevents repeating the locked evaluation for that archive; if interrupted after the marker is created, inspect the saved files rather than deleting the marker or rerunning blindly.
+The check-only command verifies the selected model, the parameters against the best final trial (or, for a run with tuning off, that the model is the configured one with no frozen parameters), the threshold (recomputed from the archived OOF predictions with the run's threshold policy), the comparison against the fold scores, and the development folds, without fitting or scoring the holdout. It passes on run `20261209_094407_981322`. Run the final command only once the recipe is decided, on the run of the chosen recipe. The final command fits on 5,024 development rows, scores the 1,286 locked rows once, then refits the unchanged pipeline on every eligible labelled row: development, gap and locked-test rows, the same rows as `main.py --refit-on-all-rows` (the 6,310 of the earlier rule plus the gap rows). It generates the 986 Kaggle binary predictions in sample-submission ID order. It never uses the locked score for decisions. An exclusive local marker prevents repeating the locked evaluation for that archive; if interrupted after the marker is created, inspect the saved files rather than deleting the marker or rerunning blindly.
 
 Outputs are under the run's `final_deployment/` directory: `locked_test_metrics.csv`, `final_comparison.csv`, `classification_pipeline.joblib`, `config_classification_final.yaml`, `submission.csv`, `manifest.json`, and `final_report.md`. The config is a verbatim copy of the archived frozen config; the root experiment config remains unchanged (including regression settings). The command writes the tracked [final classification report](docs/experiments/final_classification.md). In notebook 07, execute only §12 to display the final table. It contains one locked-test row and never recomputes holdout scores. Upload that directory's **submission.csv**, not the generic latest-run file. Kaggle's official score is not available locally.
 

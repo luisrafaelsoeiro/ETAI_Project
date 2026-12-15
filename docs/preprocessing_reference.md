@@ -30,8 +30,8 @@ Each preprocessing step is one of three kinds, and the kind decides where it may
 | Kind | Steps | Learns from data? | Runs on |
 |---|---|---|---|
 | **Stateless rule** | placeholder tokens → `NaN` on load; schema validation; renames; invalid values → `NaN`; consistency rules; identity recomputation; structural fill; flags; date parts; ratios; dropped columns; customer-table join; compact dtypes. All run through `prepare_table` | No | train.csv, test.csv **and** any new record |
-| **History rule** | gaps filled from the same customer's **earlier** purchases (`fill_from_customer_history`, §2.5) | No; reads the customer's past rows, never a later one or a target | train.csv, test.csv and new records, given the known purchases |
-| **Training-data decision** | almost-empty rows, duplicates (`drop_training_rows`); regression rows (`regression.select_training_rows`) | No, but removes rows | training file only, before the split |
+| **History rule** | gaps filled from the same customer's **earlier** purchases (`fill_from_customer_history`, §2.5), then the ratios that read a filled column recomputed | No; reads the customer's past rows, never a later one or a target | train.csv, test.csv and new records, given the known purchases |
+| **Training-data decision** | almost-empty rows, rows without a valid date or with an invalid 0/1 label, duplicates (`drop_training_rows`, judged on the raw rows); regression rows (`regression.select_training_rows`) | No, but removes rows | training file only, before the split |
 | **Fitted step** | imputation (estimates from related columns, medians learned without structural zeros, row limits), missing indicators, rare-category grouping, encoding, scaling (`build_preprocessor`) | Yes | inside the model `Pipeline`, fitted on training rows only |
 
 `prepare_table()` never removes rows (same rows, same order), because every one of the 986 test.csv ids needs a prediction. It doesn't need the target either: on test.csv, `y` comes back as `None`.
@@ -50,7 +50,7 @@ Portuguese column names are converted to English `snake_case` (e.g. `Total a Pag
 |---|---|---|---|---|
 | blank cell `''` | 12,927 (37 columns) | 489 (12 columns) | 3,385 (9 columns) | → `NaN` when the file is loaded |
 | `?`, `N/A`, `-`, `null`, `unknown`, … | 0 | 0 | 0 | → `NaN` when the file is loaded (`load_data(path, placeholder_tokens)`), so a future file using them can't turn a numeric column into text |
-| `1,000,000,000` (in `prior_mean_purchase_value`, `spend_365d`) | 31 (16 / 15) | 4 (2 / 2) | — | → `NaN` in `clean_dataset` (`flag_invalid_values`), then recovered from identities (§2.5) |
+| `1,000,000,000` (in `prior_mean_purchase_value`, `spend_365d`; checked on every amount column) | 31 (16 / 15) | 4 (2 / 2) | — | → `NaN` in `clean_dataset` (`flag_invalid_values`), then recovered from identities (§2.5) |
 
 The blank cells are the real gaps of the data. Their mechanism is analysed in §2.6–2.7.
 
@@ -61,8 +61,8 @@ The blank cells are the real gaps of the data. Their mechanism is analysed in §
 | Check | Rule | train.csv | test.csv | Treatment |
 |---|---|---|---|---|
 | required columns | 37 purchase columns; targets and `random_noise` optional | all present | all present | error if one is missing; extra columns reported |
-| expected types | 33 numeric columns, 11 whole-number columns, `purchase_date` a date | 0 problems | 0 problems | text in a numeric column → `NaN` (counted); unparseable dates counted |
-| valid ranges | every non-negative column ≥ 0; `purchase_date` from 2010 up to **today** (`today` is resolved when the check runs, so a future date is always caught); ≥ 1 line item and invoice; target 0/1; spend ≥ 0 | 63 out of range (the negatives of §2.4) | 8 | counted here, set to `NaN` by `clean_dataset` |
+| expected types | 33 numeric columns, 11 whole-number columns, `purchase_date` a date | 0 problems | 0 problems | text in a numeric column → `NaN` (counted); dates parsed once here, unparseable → `NaT` (counted); a whole-number column within 1e-6 of an integer is rounded, any other decimal → `NaN` (counted) |
+| valid ranges | every non-negative column ≥ 0; `purchase_date` from 2010 up to **today** (`today` is resolved when the check runs, so a future date is always caught); ≥ 1 line item and invoice; target 0/1; spend ≥ 0 | 63 out of range (the negatives of §2.4) | 8 | counted here; negatives set to `NaN` by `clean_dataset`. An out-of-range `purchase_date` → `NaT` and a target outside its range → `NaN` here (`to_nan`): the training row is then dropped (date, 0/1 label) or leaves only the regression rows (spend); a test.csv row is kept |
 | label window | labelled rows only (a target is present): `purchase_date` + 90 days < 2025-05-24, the start of the test.csv period where the labels end, i.e. ≤ 2025-02-22 (`schema.label_window`) | 0 (last purchase 2025-02-15) | not checked (no labels) | counted |
 | allowed categories | each label follows `"<fixed text> <number>"`, e.g. `'Maybe Tomorrow Payment \d+'` | 0 not allowed | 0 not allowed | a label that doesn't match → `NaN` (counted). New but well-formed labels are allowed; the encoders handle them |
 
@@ -93,7 +93,7 @@ Several history columns are linked by exact definitions. A missing term (origina
 
 In total, 762 values are recovered exactly instead of being guessed by an imputer. The two `prior_max` / `prior_min` identities were added after an audit of the imputation ([`03_missing_values.ipynb`](../notebooks/03_missing_values.ipynb), section 6).
 
-**From the customer's earlier training purchases** (`CustomerHistoryFiller` inside `build_pipeline`; `diagnostics.customer_history`). `prepare_task_data` leaves history-fillable gaps in X. Every `fit` loads the statelessly prepared train.csv reference and freezes its predictor-only source at the latest training date of that fit. This also applies to inner tuning folds. Only same-customer, strictly earlier purchases can supply a query; validation, embargo and later locked-period rows cannot enter that frozen source. Earlier non-returner purchases and purchases without a regression target remain eligible as predictor-only history. No targets are retained in the fitted source.
+**From the customer's earlier training purchases** (`CustomerHistoryFiller` inside `build_pipeline`; `diagnostics.customer_history`). `prepare_task_data` leaves history-fillable gaps in X. The recipe carries the statelessly prepared train.csv reference (`HistorySource`, built once by `prepare_task_data` or `task_preprocessing_config`); every `fit` only cuts that predictor-only source by `diagnostics.customer_history.policy`, without reading a file. After the fill, the ratios that read a filled column (`overdue_ratio`, `gap_variability`) are recomputed. This also applies to inner tuning folds. Only same-customer, strictly earlier purchases can supply a query; validation, embargo and later locked-period rows cannot enter that frozen source. Earlier non-returner purchases and purchases without a regression target remain eligible as predictor-only history. No targets are retained in the fitted source.
 
 IDs/customer/date accompany X solely for lookup; explicit ColumnTransformer feature lists exclude them from model inputs. `predict_new_records` and a saved/reloaded pipeline use the fitted source independently of batch size/order. Its old `history` argument is ignored for compatibility: it cannot enlarge the source. To compare against no history, disable `diagnostics.customer_history.use` before fitting. A model fitted on development rows retains that development cutoff even when predicting test.csv; a later refit obtains a later source. The agreement rates below are pooled descriptive diagnostics, not fold-specific performance estimates.
 
@@ -182,9 +182,9 @@ The seven additional checks are documented and reproduced in notebook 01 §5.2.1
 
 | Check | Result | Treatment |
 |---|---|---|
-| Exact duplicate rows (all columns, and all columns except `id`) | 0 in train, 0 in test | removed only if found, training file only (`drop_training_rows`) |
+| Exact duplicate rows (all columns, and all columns except `id`) | 0 in train, 0 in test | removed only if found, training file only (`drop_training_rows`, judged on the raw rows before cleaning) |
 | Repeated `id` | 0 | same |
-| Test row identical to a training row | 0 | diagnostic only |
+| Test row identical to a training row | 0 | `prepare_task_data` stops with an error (a possible leak); months without purchases are reported (`reports["months_without_purchases"]`, 0 in both files) |
 | Almost-empty rows (every purchase column missing except ids and target) | 65 in train | removed from training only: imputing would invent a whole purchase |
 | **`customer_id` validation** (`validate_customer_ids`) | always present, a positive integer, and known in clientes.csv (train and test). Within each customer, in date order, the prior purchase count only grows (by 1, or 2 on 52 occasions), the tenure never shrinks, and no customer buys twice on the same day | report only: the repeated `customer_id`s are genuine repeat purchases, not duplicates |
 

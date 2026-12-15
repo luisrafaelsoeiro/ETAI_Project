@@ -115,7 +115,8 @@ def run(config, output):
             print(f"{name} / {label}: {fold_scores.validation_rmse.mean():.2f} EUR", flush=True)
 
         # Compare every model using the actual delivery feature lists before shortlisting.
-        purchase_time = task_preprocessing_config(config, "regression")
+        # same cleaning as `data` (only the feature lists differ): reuse its prepared history source
+        purchase_time = task_preprocessing_config(config, "regression", data["history"])
         for name in REFERENCE_MODELS:
             compare(name, "purchase_time", purchase_time)
         search_spaces = config["regression"]["tuning"]["search_spaces"]

@@ -145,7 +145,7 @@ def run(config, output, only=None):
     output.mkdir(parents=True, exist_ok=True)
     fold_scores.to_csv(output / "challenger_fold_scores.csv", index=False)
     if not only:
-        paired_tests(fold_scores, PAIRS).to_csv(output / "paired_tests.csv", index=False)
+        paired_tests(fold_scores, PAIRS, folds).to_csv(output / "paired_tests.csv", index=False)
     summary.to_csv(output / "challenger_summary.csv")
     predictions.assign(spend=y.loc[predictions.index], date=dates.loc[predictions.index],
                        fold=[next(f for f, i in folds_index.items() if r in i) for r in predictions.index]
@@ -212,31 +212,44 @@ PAIRS = [("blend_hgb_squared", "business_rule"), ("random_forest", "business_rul
          ("hgb_log_smearing_new", "hgb_log_plain_new"), ("hgb_poisson_new", "hgb_squared_new")]
 
 
-def lof_test(fold_scores_path):
-    """Paired t-test of the December LOF variant against the purchase-time recipe, per model."""
-    from scipy.stats import ttest_rel
-    folds = pd.read_csv(fold_scores_path)
+def lof_test(fold_scores_path, folds=None, test_train_ratio=None):
+    """Corrected t-test (`src.evaluate.corrected_ttest`) of the December LOF variant against the
+    purchase-time recipe, per model, with a Holm-adjusted p-value across the models. The CSV
+    has no fold sizes: give the `folds` the scores came from, or their `test_train_ratio`."""
+    from src.evaluate import corrected_ttest, holm_adjust
+    scores = pd.read_csv(fold_scores_path)
     rows = []
-    for model, part in folds.groupby("model"):
+    for model, part in scores.groupby("model"):
         rmse = part.pivot(index="fold", columns="variant", values="validation_rmse")
         if {"lof", "purchase_time"} <= set(rmse):
             diff = rmse["lof"] - rmse["purchase_time"]
+            test = corrected_ttest(rmse["lof"], rmse["purchase_time"], folds, higher_is_better=False,
+                                   test_train_ratio=test_train_ratio)
             rows.append({"model": model, "mean_rmse_difference": diff.mean(), "folds_lof_better": int((diff < 0).sum()),
-                         "p_value": ttest_rel(rmse["lof"], rmse["purchase_time"]).pvalue})
-    return pd.DataFrame(rows)
+                         "p_value": test["p_value"], "test_train_ratio": test["test_train_ratio"]})
+    out = pd.DataFrame(rows)
+    if not out.empty:
+        out["p_value_holm"] = holm_adjust(out["p_value"])
+    return out
 
 
-def paired_tests(fold_scores, pairs):
-    """Paired t-test on the five fold RMSEs (descriptive: folds share training rows)."""
-    from scipy.stats import ttest_rel
+def paired_tests(fold_scores, pairs, folds=None, test_train_ratio=None):
+    """Corrected t-test (`src.evaluate.corrected_ttest`) on the fold RMSEs of each pair, with a
+    Holm-adjusted p-value across the pairs. `t` is positive when the model beats its reference
+    (lower RMSE). Fold sizes: the `folds` the scores came from, or their `test_train_ratio`."""
+    from src.evaluate import corrected_ttest, holm_adjust
     rmse = fold_scores.pivot(index="fold", columns="model", values="rmse")
     out = []
     for a, b in pairs:
         diff = rmse[a] - rmse[b]
-        test = ttest_rel(rmse[a], rmse[b])
+        test = corrected_ttest(rmse[a], rmse[b], folds, higher_is_better=False, test_train_ratio=test_train_ratio)
         out.append({"model": a, "reference": b, "mean_rmse_difference": diff.mean(),
-                    "folds_model_better": int((diff < 0).sum()), "t": test.statistic, "p_value": test.pvalue})
-    return pd.DataFrame(out)
+                    "folds_model_better": int((diff < 0).sum()), "t": test["t_statistic"], "p_value": test["p_value"],
+                    "test_train_ratio": test["test_train_ratio"]})
+    out = pd.DataFrame(out)
+    if not out.empty:
+        out["p_value_holm"] = holm_adjust(out["p_value"])
+    return out
 
 
 if __name__ == "__main__":

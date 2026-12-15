@@ -1,9 +1,15 @@
 """
 Explaining the final classifier (notebook 14): permutation importance, SHAP and LIME.
 
-`main.py` calls `explain_global` and `explain_rows` on the final pipeline (refit on all
-development rows: the model that is saved and predicts test.csv) when `explain.enabled`,
-and saves every plot and table to `results/explain_<run>/`.
+`main.py` calls `explain_final_model` on the SAVED model (the one that predicts test.csv: the
+development refit, or the delivery refit with `refit_on_all_rows`) when `explain.enabled`,
+after the model, predictions and report are saved, and writes every plot and table to
+`results/explain_<run>/`. Scopes, stated in the report, README.md and a `scope` column:
+  - SHAP and LIME: the saved model, on development rows it was trained on (in-sample);
+  - permutation importance: copies refit on each fold's training rows, scored on that fold's
+    validation rows (fold models, not the saved model).
+The out-of-fold explanations of the original fold models are a separate system
+(`classification/automated_explainability.py`, `results/classification_<model>_<run>/explainability/`).
 
 Where each method looks (notebook 14, section 2):
   - permutation importance and LIME call the whole pipeline, so they speak in the ORIGINAL
@@ -22,7 +28,9 @@ Two adaptations to this project's pipeline:
     returns, so SHAP explains exactly what `predict_proba` gives. A voting blend has one
     preprocessing per member and is not supported by SHAP here (explain its members).
 """
+import json
 import os
+import warnings
 from copy import deepcopy
 
 import matplotlib
@@ -318,59 +326,103 @@ def choose_rows(fitted, X: pd.DataFrame, ids: pd.Series, explain_config: dict) -
     return rows
 
 
+PERMUTATION_SCOPE = "fold models (a copy refit on each fold's training rows), validation rows"
+FINAL_SCOPE = "final model, in-sample development rows"
+
+
+def _attempt(failures: dict, method: str, action):
+    """Runs `action()`. On an error, records it in `failures[method]` (the first error of that
+    method is kept), warns, and returns None: one method failing never stops the others."""
+    try:
+        return action()
+    except Exception as exc:                                # explanations are optional
+        failures.setdefault(method, f"{type(exc).__name__}: {exc}")
+        warnings.warn(f"{method} explanation failed: {type(exc).__name__}: {exc}", RuntimeWarning)
+        plt.close("all")
+        return None
+
+
 def explain_global(fitted, X, y, folds, explain_config: dict, preprocessing_config: dict, metric: str,
-                   out_dir) -> str:
+                   out_dir, failures: dict = None) -> str:
     """
     Saves the global explanations of the fitted pipeline to `out_dir` -- permutation importance
     (per fold, original columns and the configured groups), SHAP bar and beeswarm plots, both
     rankings side by side, and the tables as CSV -- and returns a report comparing the rankings.
+    Permutation importance and SHAP run separately: when one fails (recorded in `failures`),
+    the other is still saved and reported.
     """
-    import shap
+    failures = {} if failures is None else failures
     seed = explain_config.get("random_state")
     os.makedirs(out_dir, exist_ok=True)
 
-    importances = permutation_importances(fitted, X, y, folds, metric, input_columns(preprocessing_config),
-                                          explain_config.get("groups"), explain_config.get("n_repeats", 5), seed)
-    sample = X.sample(min(explain_config.get("n_rows", 1000), len(X)), random_state=seed)
-    explanation = shap_explanation(fitted, sample, X, explain_config.get("n_background", 100), seed)
-    error = additivity_error(fitted, sample, explanation)
-    mean_abs_shap = pd.Series(np.abs(explanation.values).mean(axis=0), index=explanation.feature_names)
-
-    columns = importances[importances["kind"] == "column"]
-    ax = columns["importance"][::-1].plot.barh(xerr=columns["std"][::-1], color="#2a78d6",
-                                               figsize=(8, 0.3 * len(columns) + 1.5))
-    ax.set_xlabel(f"drop in {metric} when the column is shuffled")
-    ax.set_title("Permutation importance (validation rows of each fold)")
-    plt.tight_layout()
-    plt.savefig(os.path.join(out_dir, "permutation_importance.png"), dpi=150)
-    plt.close("all")
-    for name, plot in [("shap_bar", shap.plots.bar), ("shap_beeswarm", shap.plots.beeswarm)]:
-        plot(explanation, max_display=15, show=False)
+    def permutation():
+        importances = permutation_importances(fitted, X, y, folds, metric, input_columns(preprocessing_config),
+                                              explain_config.get("groups"), explain_config.get("n_repeats", 5), seed)
+        columns = importances[importances["kind"] == "column"]
+        ax = columns["importance"][::-1].plot.barh(xerr=columns["std"][::-1], color="#2a78d6",
+                                                   figsize=(8, 0.3 * len(columns) + 1.5))
+        ax.set_xlabel(f"drop in {metric} when the column is shuffled")
+        ax.set_title("Permutation importance (validation rows of each fold)")
         plt.tight_layout()
-        plt.savefig(os.path.join(out_dir, f"{name}.png"), dpi=150)
+        plt.savefig(os.path.join(out_dir, "permutation_importance.png"), dpi=150)
         plt.close("all")
+        importances[importances["kind"] == "group"].assign(scope=PERMUTATION_SCOPE).to_csv(
+            os.path.join(out_dir, "permutation_groups.csv"))
+        return importances
 
-    table = (columns[["importance", "std"]].join(mean_abs_shap.rename("mean_abs_shap"), how="outer")
+    def shap_values():
+        import shap
+        sample = X.sample(min(explain_config.get("n_rows", 1000), len(X)), random_state=seed)
+        explanation = shap_explanation(fitted, sample, X, explain_config.get("n_background", 100), seed)
+        error = additivity_error(fitted, sample, explanation)
+        for name, plot in [("shap_bar", shap.plots.bar), ("shap_beeswarm", shap.plots.beeswarm)]:
+            plot(explanation, max_display=15, show=False)
+            plt.tight_layout()
+            plt.savefig(os.path.join(out_dir, f"{name}.png"), dpi=150)
+            plt.close("all")
+        pd.DataFrame(explanation.values, columns=explanation.feature_names, index=sample.index).assign(
+            scope=FINAL_SCOPE).to_csv(os.path.join(out_dir, "shap_values.csv"))
+        return explanation, sample, error
+
+    importances = _attempt(failures, "permutation_importance", permutation)
+    shap_result = _attempt(failures, "shap", shap_values)
+    if importances is None and shap_result is None:
+        return ("\nGlobal explanations: none could be computed "
+                f"(permutation importance: {failures.get('permutation_importance')}; SHAP: {failures.get('shap')}).\n")
+
+    table = (importances[importances["kind"] == "column"][["importance", "std"]] if importances is not None
+             else pd.DataFrame({"importance": pd.Series(dtype=float), "std": pd.Series(dtype=float)}))
+    mean_abs_shap = (pd.Series(np.abs(shap_result[0].values).mean(axis=0), index=shap_result[0].feature_names)
+                     if shap_result is not None else pd.Series(dtype=float))
+    table = (table.join(mean_abs_shap.rename("mean_abs_shap"), how="outer")
              .sort_values("importance", ascending=False, na_position="last"))
     table["rank_permutation"] = table["importance"].rank(ascending=False, method="min")
     table["rank_shap"] = table["mean_abs_shap"].rank(ascending=False, method="min")
-    plot_rankings(table, metric, os.path.join(out_dir, "rankings.png"))
-    table.to_csv(os.path.join(out_dir, "rankings.csv"))
-    groups = importances[importances["kind"] == "group"]
-    groups.to_csv(os.path.join(out_dir, "permutation_groups.csv"))
-    pd.DataFrame(explanation.values, columns=explanation.feature_names, index=sample.index).to_csv(
-        os.path.join(out_dir, "shap_values.csv"))
+    table["permutation_scope"], table["shap_scope"] = PERMUTATION_SCOPE, FINAL_SCOPE
+
+    def rankings():
+        plot_rankings(table, metric, os.path.join(out_dir, "rankings.png"))
+        table.to_csv(os.path.join(out_dir, "rankings.csv"))         # with both scope columns
+    _attempt(failures, "rankings", rankings)
 
     top = lambda column: ", ".join(table[column].dropna().sort_values(ascending=False).index[:3])
-    report = ("\nGlobal explanations of the final model\n"
-              f"Permutation importance: drop in {metric} on the validation rows of each of the {len(folds)} temporal "
-              "folds (original columns; a copy of the pipeline refit on each fold's training rows).\n"
-              f"mean |SHAP|: average change in the probability, on {len(sample)} development rows with "
-              f"{min(explain_config.get('n_background', 100), len(X))} background rows "
-              f"(additivity check: largest error {error:.1e}).\n"
-              "A missingness indicator has no permutation row: shuffling its source column shuffles it too.\n"
+    permutation_line = (f"Permutation importance -- FOLD MODELS, not the saved model: drop in {metric} on the "
+                        f"validation rows of each of the {len(folds)} temporal folds (original columns; a copy of the "
+                        "pipeline refit on each fold's training rows).\n"
+                        if importances is not None else
+                        f"Permutation importance: FAILED ({failures['permutation_importance']}).\n")
+    shap_line = (f"mean |SHAP| -- SAVED MODEL, in-sample: average change in the probability, on "
+                 f"{len(shap_result[1])} development rows (rows the model was trained on) with "
+                 f"{min(explain_config.get('n_background', 100), len(X))} background rows "
+                 f"(additivity check: largest error {shap_result[2]:.1e}).\n"
+                 if shap_result is not None else f"mean |SHAP|: FAILED ({failures['shap']}).\n")
+    report = ("\nGlobal explanations (two scopes, side by side in rankings.csv / rankings.png)\n"
+              + permutation_line + shap_line
+              + "A missingness indicator has no permutation row: shuffling its source column shuffles it too.\n"
               + table.to_string(float_format=lambda v: f"{v:.4f}", na_rep="")
-              + f"\n\nTop 3 by permutation importance: {top('importance')}\nTop 3 by mean |SHAP|: {top('mean_abs_shap')}\n")
+              + (f"\n\nTop 3 by permutation importance: {top('importance')}" if importances is not None else "\n")
+              + (f"\nTop 3 by mean |SHAP|: {top('mean_abs_shap')}\n" if shap_result is not None else "\n"))
+    groups = importances[importances["kind"] == "group"] if importances is not None else pd.DataFrame()
     if not groups.empty:
         report += ("\nGroups shuffled together (correlated columns share their importance; the group shows "
                    "what the set carries together):\n"
@@ -380,30 +432,32 @@ def explain_global(fitted, X, y, folds, explain_config: dict, preprocessing_conf
     return report + f"Plots and tables: {out_dir} (rankings.png: both rankings side by side)\n"
 
 
-def explain_rows(fitted, X, rows: pd.DataFrame, explain_config: dict, preprocessing_config: dict, out_dir) -> str:
+def explain_rows(fitted, X, rows: pd.DataFrame, explain_config: dict, preprocessing_config: dict, out_dir,
+                 failures: dict = None) -> str:
     """
     Explains each row of `rows` (its index names the files) with a SHAP waterfall, a LIME plot
     and both side by side, saved to `out_dir`, and returns a report with both explanations and
     LIME's stability over `explain.lime_seeds`. `X` gives the background: what "an average
-    purchase" looks like.
+    purchase" looks like. SHAP and LIME run separately: when one fails (recorded in
+    `failures`), the other is still saved and reported.
     """
+    failures = {} if failures is None else failures
     if rows.empty:
         return "\nLocal explanations: none of explain.ids is in the development set.\n"
-    import shap
     seed = explain_config.get("random_state")
     num_features = explain_config.get("lime_num_features", 5)
     os.makedirs(out_dir, exist_ok=True)
     columns = input_columns(preprocessing_config)
 
-    explanation = shap_explanation(fitted, rows, X, explain_config.get("n_background", 100), seed)
-    limes = lime_explanations(fitted, X, rows, preprocessing_config, num_features, seed)
+    explanation = _attempt(failures, "shap_local", lambda: shap_explanation(
+        fitted, rows, X, explain_config.get("n_background", 100), seed))
+    limes = _attempt(failures, "lime", lambda: lime_explanations(fitted, X, rows, preprocessing_config, num_features, seed))
     probabilities = fitted.predict_proba(rows)[:, 1]
     shown = fill_history(fitted, rows)                      # the values the model starts from
     threshold = getattr(fitted, "threshold", 0.5)
 
-    report = (f"\nLocal explanations (probability of a repurchase within 90 days; decision threshold "
-              f"{threshold:.4f})\n")
-    for i, (row_id, lime) in enumerate(zip(rows.index, limes)):
+    def shap_row(i, row_id):
+        import shap
         person = explanation[i]
         person.data = np.array([shown.iloc[i].get(name, value) for name, value in zip(person.feature_names, person.data)],
                                dtype=object)
@@ -411,31 +465,98 @@ def explain_rows(fitted, X, rows: pd.DataFrame, explain_config: dict, preprocess
         plt.tight_layout()
         plt.savefig(os.path.join(out_dir, f"shap_waterfall_{row_id}.png"), dpi=150)
         plt.close("all")
+        contributions = pd.Series(explanation.values[i], index=explanation.feature_names)
+        values = pd.Series([_fmt(v) for v in person.data], index=person.feature_names)
+        top = contributions.reindex(contributions.abs().sort_values(ascending=False).index)[:5]
+        text = (f"  SHAP (base {explanation.base_values[i]:.3f} + contributions = probability):\n"
+                + "".join(f"    {name:<32s} {value:+.3f}   (value {values[name]})\n" for name, value in top.items()))
+        return text, contributions, values
+
+    def lime_row(i, row_id, lime):
         lime.as_pyplot_figure()
         plt.tight_layout()
         plt.savefig(os.path.join(out_dir, f"lime_{row_id}.png"), dpi=150)
         plt.close("all")
-
-        contributions = pd.Series(explanation.values[i], index=explanation.feature_names)
-        values = pd.Series([_fmt(v) for v in person.data], index=person.feature_names)
-        plot_person(row_id, probabilities[i], explanation.base_values[i], contributions, values, lime,
-                    os.path.join(out_dir, f"person_{row_id}.png"))
-        top = contributions.reindex(contributions.abs().sort_values(ascending=False).index)[:5]
         reference = lime_top_features(lime, columns)
         stability = []
         for other in explain_config.get("lime_seeds", []):
             again = lime_explanations(fitted, X, rows.iloc[[i]], preprocessing_config, num_features, other)[0]
             stability.append((other, lime_top_features(again, columns), again.score))
-        report += (f"\nPurchase {row_id}: probability {probabilities[i]:.3f} -> predicted "
-                   f"{'repurchase' if probabilities[i] >= threshold else 'no repurchase'}\n"
-                   f"  SHAP (base {explanation.base_values[i]:.3f} + contributions = probability):\n"
-                   + "".join(f"    {name:<32s} {value:+.3f}   (value {values[name]})\n" for name, value in top.items())
-                   + f"  LIME (local linear model {lime.local_pred[0]:.3f}, fidelity R2 {lime.score:.2f}):\n"
-                   + "".join(f"    {rule:<45s} {weight:+.3f}\n" for rule, weight in lime.as_list()))
+        text = (f"  LIME (local linear model {lime.local_pred[0]:.3f}, fidelity R2 {lime.score:.2f}):\n"
+                + "".join(f"    {rule:<45s} {weight:+.3f}\n" for rule, weight in lime.as_list()))
         if stability:
             same = sum(set(features) == set(reference) for _, features, _ in stability)
-            report += (f"  LIME stability: top 3 with seed {seed}: {', '.join(reference)}; same set with "
-                       f"{same}/{len(stability)} other seeds\n"
-                       + "".join(f"    seed {s}: {', '.join(features)} (fidelity {score:.2f})\n"
-                                 for s, features, score in stability))
+            text += (f"  LIME stability: top 3 with seed {seed}: {', '.join(reference)}; same set with "
+                     f"{same}/{len(stability)} other seeds\n"
+                     + "".join(f"    seed {s}: {', '.join(features)} (fidelity {score:.2f})\n"
+                               for s, features, score in stability))
+        return text
+
+    report = (f"\nLocal explanations of the saved model, in-sample development rows (probability of a "
+              f"repurchase within 90 days; decision threshold {threshold:.4f})\n")
+    for i, row_id in enumerate(rows.index):
+        report += (f"\nPurchase {row_id}: probability {probabilities[i]:.3f} -> predicted "
+                   f"{'repurchase' if probabilities[i] >= threshold else 'no repurchase'}\n")
+        shap_part = _attempt(failures, "shap_local", lambda: shap_row(i, row_id)) if explanation is not None else None
+        lime = limes[i] if limes is not None else None
+        lime_text = _attempt(failures, "lime", lambda: lime_row(i, row_id, lime)) if lime is not None else None
+        report += shap_part[0] if shap_part is not None else f"  SHAP: FAILED ({failures.get('shap_local')})\n"
+        report += lime_text if lime_text is not None else f"  LIME: FAILED ({failures.get('lime')})\n"
+        if shap_part is not None and lime is not None:
+            _attempt(failures, "shap_lime_plot", lambda: plot_person(
+                row_id, probabilities[i], explanation.base_values[i], shap_part[1], shap_part[2], lime,
+                os.path.join(out_dir, f"person_{row_id}.png")))
     return report + f"\nPlots: {out_dir} (person_<id>.png: SHAP and LIME side by side)\n"
+
+
+def explain_final_model(fitted, X, y, folds, ids, explain_config: dict, preprocessing_config: dict, metric: str,
+                        out_dir, model_description: str = "the saved model", related: str = None) -> str:
+    """
+    What main.py calls, after the model, the predictions and the run report are saved: the
+    global and local explanations of `fitted`. Never raises. Each method that fails is warned
+    about, listed at the end of the returned report and recorded in `out_dir/status.json`
+    (state 'complete', 'partial' or 'failed', with the error of each failed method).
+    `model_description` says which fit `fitted` is; `related` names the folder of the OOF
+    explanations of the same run, when there are any. Both go in the report and README.md.
+    """
+    failures = {}
+    header = (f"\nExplanations of the saved model: {model_description}. SHAP and LIME use development rows, "
+              "which this model was trained on (in-sample); permutation importance uses fold models.\n"
+              + (f"Out-of-fold explanations of the fold models: {related}\n" if related else ""))
+    _attempt(failures, "readme", lambda: _write_final_readme(out_dir, model_description, related))
+    report = header + (_attempt(failures, "global", lambda: explain_global(
+        fitted, X, y, folds, explain_config, preprocessing_config, metric, out_dir, failures)) or "")
+    rows = _attempt(failures, "row_choice", lambda: choose_rows(fitted, X, ids, explain_config))
+    if rows is not None:
+        report += _attempt(failures, "local", lambda: explain_rows(
+            fitted, X, rows, explain_config, preprocessing_config, out_dir, failures)) or ""
+    state = "complete" if not failures else ("failed" if not report[len(header):].strip() else "partial")
+    if failures:
+        report += ("\nExplanation failures (the model, predictions and report were saved before them):\n"
+                   + "".join(f"  {method}: {error}\n" for method, error in failures.items()))
+    try:
+        os.makedirs(out_dir, exist_ok=True)
+        with open(os.path.join(out_dir, "status.json"), "w", encoding="utf-8") as file:
+            json.dump({"state": state, "model": model_description, "shap_lime_scope": FINAL_SCOPE,
+                       "permutation_scope": PERMUTATION_SCOPE, "oof_explanations": related,
+                       "failures": failures}, file, indent=2)
+    except Exception as exc:
+        warnings.warn(f"Could not write the explanation status: {type(exc).__name__}: {exc}", RuntimeWarning)
+    return report
+
+
+def _write_final_readme(out_dir, model_description: str, related: str = None) -> None:
+    os.makedirs(out_dir, exist_ok=True)
+    text = ("# Explanations of the saved model\n\n"
+            f"Model: {model_description} (the pipeline that predicts test.csv).\n\n"
+            "- `shap_values.csv`, `shap_bar.png`, `shap_beeswarm.png`, `shap_waterfall_<id>.png`, `lime_<id>.png`, "
+            "`person_<id>.png`: the saved model, on development rows it was trained on (in-sample). They show what "
+            "the model uses, not how well it generalises.\n"
+            "- `permutation_importance.png`, `permutation_groups.csv`: fold models (a copy refit on each fold's "
+            "training rows), scored on that fold's validation rows. Not the saved model.\n"
+            "- `rankings.csv` / `rankings.png`: both side by side; `permutation_scope` and `shap_scope` say which is which.\n"
+            "- `status.json`: which methods failed, if any.\n\n"
+            + (f"Out-of-fold explanations of the original fold models of this run: `{related}`.\n" if related else
+               "This run has no out-of-fold explanations (`classification.explainability.enabled` is off).\n"))
+    with open(os.path.join(out_dir, "README.md"), "w", encoding="utf-8") as file:
+        file.write(text)

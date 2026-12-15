@@ -5,7 +5,12 @@
 `--run-dir` is the archive of the run that chose the model: the folder `main.py` writes for
 a tuned classifier (results/classification_<model>_<run>/) or a notebook-07 run
 (results/nb07_projection_v2_<run>/). Both hold experiment_config.yaml, frozen_config.yaml,
-final_optuna_trials.csv, comparison.csv, <model>_oof.csv and selected_fold_<i>.joblib.
+comparison.csv, <model>_oof.csv, selected_fold_<i>.joblib and, when the experiment tuned the
+model, final_optuna_trials.csv. A run with tuning off (a learned threshold only) has no study:
+its frozen parameters are empty and the model must be the configured one.
+
+The final model is fit on every eligible labelled row (data["X_labelled"]: development, gap
+and locked-test rows), the same rows as `main.py --refit-on-all-rows`.
 
 Nothing about the run is written in this script: the model, its parameters and threshold
 come from the archived frozen_config.yaml, and are checked against the rest of the archive
@@ -44,8 +49,12 @@ def read_yaml(path):
 def validate_frozen(frozen, original, trials):
     """Reject wrong runs/config edits rather than silently tuning or defaulting a parameter.
 
-    Returns (model type, frozen parameters). The frozen parameters must be exactly the
-    parameters of the archived final study and match one of its best trials."""
+    Returns (model type, frozen parameters). With tuning on in the experiment, the frozen
+    parameters must be exactly the parameters of the archived final study (`trials`) and match
+    one of its best trials. With tuning off there is no study (`trials` may be None): the
+    frozen parameters must be empty and the model the experiment's configured model.
+    The two holdout flags (test_set.evaluate, refit_on_all_rows) are run options: they must be
+    false here and may differ from the experiment."""
     task = frozen['classification']
     selected = task.get('frozen_model_type')
     if (not selected or task['model']['type'] != selected
@@ -57,21 +66,29 @@ def validate_frozen(frozen, original, trials):
     if frozen['test_set']['evaluate'] or frozen['test_set']['refit_on_all_rows']:
         raise ValueError('Keep both holdout flags false in the archived frozen config.')
     params = task.get('frozen_params') or {}
-    searched = {c[len('params_'):] for c in trials.columns if c.startswith('params_')}
-    if not params or set(params) != searched or any(v is None for v in params.values()):
-        raise ValueError('Missing or invalid final Optuna parameters; do not use default values.')
-    expected_trials = original['classification']['tuning'].get('n_trials')
-    if len(trials) != expected_trials:
-        raise ValueError(f'Expected the archived {expected_trials}-trial final study, found {len(trials)}.')
-    complete = trials.loc[trials['state'].eq('COMPLETE')].dropna(subset=['value'])
-    best = complete.loc[complete.value.eq(complete.value.max())]
+    if original['classification'].get('tuning', {}).get('enabled', False):
+        if trials is None:
+            raise ValueError('The experiment tuned the model but final_optuna_trials.csv is missing.')
+        searched = {c[len('params_'):] for c in trials.columns if c.startswith('params_')}
+        if not params or set(params) != searched or any(v is None for v in params.values()):
+            raise ValueError('Missing or invalid final Optuna parameters; do not use default values.')
+        expected_trials = original['classification']['tuning'].get('n_trials')
+        if len(trials) != expected_trials:
+            raise ValueError(f'Expected the archived {expected_trials}-trial final study, found {len(trials)}.')
+        complete = trials.loc[trials['state'].eq('COMPLETE')].dropna(subset=['value'])
+        best = complete.loc[complete.value.eq(complete.value.max())]
 
-    def same(column, value):
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
-            return np.isclose(pd.to_numeric(best[column]), value, atol=1e-12, rtol=1e-10)
-        return best[column].astype(str).eq(str(value)).to_numpy()
-    if complete.empty or not np.logical_and.reduce([same(f'params_{k}', v) for k, v in params.items()]).any():
-        raise ValueError('Frozen parameters do not match an optimal trial of the final study.')
+        def same(column, value):
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                return np.isclose(pd.to_numeric(best[column]), value, atol=1e-12, rtol=1e-10)
+            return best[column].astype(str).eq(str(value)).to_numpy()
+        if complete.empty or not np.logical_and.reduce([same(f'params_{k}', v) for k, v in params.items()]).any():
+            raise ValueError('Frozen parameters do not match an optimal trial of the final study.')
+    else:
+        if params:
+            raise ValueError('The experiment did not tune the model: frozen parameters must be empty.')
+        if task['model'] != cm.resolve_model_config(original['classification']):
+            raise ValueError('Without tuning the frozen model must be the experiment\'s configured model.')
     # Freezing changes only these fields. All remaining settings (including preprocessing,
     # data, splits, defaults, regression) must agree with the experiment.
     expected = deepcopy(original)
@@ -80,6 +97,7 @@ def validate_frozen(frozen, original, trials):
         t[key] = deepcopy(task[key])
     t['threshold_policy']['mode'] = 'fixed'
     t['tuning']['enabled'] = False
+    expected['test_set']['evaluate'] = expected['test_set']['refit_on_all_rows'] = False
     if expected != frozen:
         raise ValueError('Frozen config differs from the original experiment beyond the allowed fields.')
     return selected, params
@@ -139,13 +157,14 @@ def main():
     frozen_path = run / 'frozen_config.yaml'
     frozen = read_yaml(frozen_path)
     original = read_yaml(run / 'experiment_config.yaml')
-    trials = pd.read_csv(run / 'final_optuna_trials.csv', float_precision='round_trip')
+    trials_path = run / 'final_optuna_trials.csv'
+    trials = pd.read_csv(trials_path, float_precision='round_trip') if trials_path.exists() else None
     selected, params = validate_frozen(frozen, original, trials)
     comparison = pd.read_csv(run / 'comparison.csv', index_col=0, float_precision='round_trip')
     check_comparison(comparison, selected, run)
     data = prepare_task_data(frozen, 'classification')
     X, y = data['X_dev'], data['y_dev']
-    counts = (len(X), len(data['X_test']), len(data['X_kaggle']))
+    counts = (len(X), len(data['X_test']), len(data['X_kaggle']), len(data['X_labelled']))
     task = frozen['classification']; cfg = frozen['data']; date = cfg['date_column']
     gap = frozen['cv']['gap_days']; dates = data['extras_dev'][date]
     folds = temporal_folds(dates, frozen['cv']['n_splits'], gap)
@@ -161,7 +180,7 @@ def main():
     applied = pipe.get_params(deep=True)
     if any(applied.get(name) != value for name, value in params.items()) or pipe.threshold != threshold:
         raise ValueError('Frozen parameters or threshold were not applied.')
-    print(f'Validated {run.name}: {selected}, counts (development, locked test, test.csv)={counts}, '
+    print(f'Validated {run.name}: {selected}, counts (development, locked test, test.csv, final fit)={counts}, '
           f'params={params}, threshold={threshold}')
     if args.check_only:
         print('Check only: no fitting, no locked-test evaluation, no submission.')
@@ -181,8 +200,9 @@ def main():
     final_comparison(comparison, metrics, threshold, counts[1], selected).to_csv(out/'final_comparison.csv', index=False)
     print(pd.DataFrame([row]).to_string(index=False), flush=True)
     # Do NOT use metrics to make further decisions. The following fit uses the
-    # identical unfitted template, on development + locked rows, not gap rows.
-    final = clone(pipe).fit(pd.concat([X,data['X_test']]), pd.concat([y,data['y_test']]))
+    # identical unfitted template, on every eligible labelled row (development, gap and
+    # locked-test rows), as main.py --refit-on-all-rows does.
+    final = clone(pipe).fit(data['X_labelled'], data['y_labelled'])
     model_path = save_pipeline(final, out/'classification_pipeline.joblib')
     loaded = load_pipeline(model_path)
     predictions = loaded.predict(data['X_kaggle'])
@@ -194,7 +214,7 @@ def main():
     # Preserve the frozen config byte-for-byte, including both false holdout flags.
     copy2(frozen_path, out/'config_classification_final.yaml')
     manifest = {'source_run':run.name,'model':selected,'frozen_params':params,'threshold':threshold,
-                'development_n':counts[0],'locked_test_n':counts[1], 'final_fit_n':sum(counts[:2]),
+                'development_n':counts[0],'locked_test_n':counts[1], 'final_fit_n':counts[3],
                 'kaggle_n':counts[2], 'predicted_returners':int(saved[task['target']].sum()),
                 'frozen_config_sha256':digest,'submission_sha256':hashlib.sha256(submission.read_bytes()).hexdigest()}
     (out/'manifest.json').write_text(json.dumps(manifest,indent=2),encoding='utf-8')
@@ -204,7 +224,7 @@ def main():
         '| Evaluation | F1 | Precision | Recall | ROC-AUC | Brier | Always-returns F1 |\n|---|---:|---:|---:|---:|---:|---:|\n')
     for title, m in [('Development (nested mean)',comparison.loc[selected]),('Locked test (frozen model)',metrics)]:
         report += '| '+title+' | '+' | '.join(f'{m[k]:.4f}' for k in ['f1','precision','recall','roc_auc','brier','floor'])+' |\n'
-    report += f'\nFinal fit: {manifest["final_fit_n"]} eligible labelled rows (embargoed rows excluded). Kaggle: {len(saved)} binary predictions, sample IDs and order checked; {manifest["predicted_returners"]} predicted returners. No Kaggle score is available from the local run.\n'
+    report += f'\nFinal fit: {manifest["final_fit_n"]} eligible labelled rows (development, gap and locked-test rows). Kaggle: {len(saved)} binary predictions, sample IDs and order checked; {manifest["predicted_returners"]} predicted returners. No Kaggle score is available from the local run.\n'
     (out/'final_report.md').write_text(report,encoding='utf-8')
     doc = Path('docs/experiments/final_classification.md'); doc.parent.mkdir(parents=True,exist_ok=True)
     doc.write_text(report,encoding='utf-8')

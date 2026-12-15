@@ -149,8 +149,39 @@ class ExplainTests(unittest.TestCase):
             rankings = pd.read_csv(os.path.join(out, "rankings.csv"), index_col=0)
             self.assertIn("spend_was_missing", rankings.index)          # SHAP only: no permutation row
             self.assertTrue(np.isnan(rankings.loc["spend_was_missing", "importance"]))
+            self.assertEqual(set(rankings["permutation_scope"]), {ex.PERMUTATION_SCOPE})
+            self.assertEqual(set(rankings["shap_scope"]), {ex.FINAL_SCOPE})
+            self.assertEqual(set(pd.read_csv(os.path.join(out, "shap_values.csv"))["scope"]), {ex.FINAL_SCOPE})
         self.assertIn("Top 3 by permutation importance", report)
         self.assertIn("LIME stability", report)
+
+    def test_a_failing_method_keeps_the_others_and_never_raises(self):
+        """Point 1: SHAP failing keeps permutation importance and LIME; explain_final_model
+        never raises, lists the failure in the report and in status.json."""
+        import json
+        import warnings
+        from unittest.mock import patch
+        config = {"n_rows": 40, "n_background": 20, "n_repeats": 2, "lime_num_features": 3, "lime_seeds": [],
+                  "random_state": 0, "ids": [], "auto_quantiles": [0.9, 0.1]}
+        with tempfile.TemporaryDirectory() as out, warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            with patch.object(ex, "shap_explanation", side_effect=RuntimeError("no shap")):
+                report = ex.explain_final_model(self.fitted, self.X, self.y, self.folds, self.X["id"],
+                                                config, RECIPE, "f1", out, "test fit", "results/oof_dir")
+            files = set(os.listdir(out))
+            self.assertIn("permutation_importance.png", files)
+            self.assertIn("rankings.csv", files)
+            self.assertNotIn("shap_values.csv", files)
+            self.assertTrue(any(name.startswith("lime_") for name in files))
+            status = json.loads(Path(out, "status.json").read_text(encoding="utf-8"))
+            self.assertEqual(status["state"], "partial")
+            self.assertEqual(set(status["failures"]), {"shap", "shap_local"})
+            readme = Path(out, "README.md").read_text(encoding="utf-8")
+            self.assertIn("in-sample", readme); self.assertIn("results/oof_dir", readme)
+        self.assertIn("mean |SHAP|: FAILED", report)
+        self.assertIn("Explanation failures", report)
+        self.assertIn("Explanations of the saved model: test fit", report)
+        self.assertIn("LIME (local linear model", report)
 
 
 if __name__ == "__main__":

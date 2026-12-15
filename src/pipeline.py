@@ -4,9 +4,9 @@ The estimator and its life cycle, shared by both tasks:
   - `build_pipeline`: the preprocessing recipe and a model as ONE sklearn Pipeline, so every
     learned step is re-fitted on the training rows of each fold;
   - `prepare_task_data`: everything before fitting, for one task -- load (placeholder tokens
-    -> NaN), validate, clean, training-row
-    decisions, (X, y, extras), the locked temporal test set, and test.csv prepared with the
-    same steps;
+    -> NaN), the train/test overlap check, validate, clean, training-row decisions (judged on
+    the raw rows), (X, y, extras), the locked temporal test set, test.csv prepared with the
+    same steps, and the recipe with its prepared history source;
   - `save_pipeline` / `load_pipeline`: joblib persistence of a fitted pipeline;
   - `predict_new_records`: raw purchase rows (as in test.csv) -> predictions.
 """
@@ -24,7 +24,10 @@ from sklearn.pipeline import Pipeline
 
 from regression.model import SpendPipeline
 from src.cleaning import drop_training_rows, prepare_table
-from src.data import load_data, report_placeholders, standardize_columns, validate_customer_ids
+from src.data import (
+    load_data, months_without_purchases, report_placeholders, rows_matching_training, standardize_columns,
+    validate_customer_ids,
+)
 from src.preprocessing import (
     MODEL_BASED_IMPUTERS, build_preprocessor, build_selector, check_feature_lists, split_dev_test,
     task_preprocessing_config,
@@ -145,7 +148,8 @@ def imputer_label(preprocessing_config: dict) -> str:
 def prepare_task_data(config: dict, task: str) -> dict:
     """
     Loads, validates and cleans train.csv and test.csv for one task, then sets the locked
-    temporal test set aside. Nothing is fitted here. Returns a dict with:
+    temporal test set aside. Nothing is fitted here. Raises if a test.csv row is identical to
+    a train.csv row (all shared columns except the id). Returns a dict with:
       - X_dev / y_dev / extras_dev: the development set (everything we learn and choose on);
       - X_labelled / y_labelled: all eligible training rows, for the delivery refit after selection;
       - X_test / y_test / extras_test: the locked test set;
@@ -153,26 +157,39 @@ def prepare_task_data(config: dict, task: str) -> dict:
       - preprocessing_config: the task's recipe (shared section + `<task>.preprocessing`);
       - history: prepared training purchases for descriptive diagnostics only; each
         estimator freezes its own source at fit time (never prefill these matrices);
-      - clientes: the customer table; reports: placeholder, schema and customer_id reports.
+      - clientes: the customer table; reports: placeholder, schema, customer_id, training-row
+        and months-without-purchases reports.
     """
     task_package = get_task(task)
     data_cfg, diag_cfg = config["data"], config["diagnostics"]
     tokens = diag_cfg.get("placeholder_tokens")
-    prep_cfg = task_preprocessing_config(config, task)
+    renames = diag_cfg.get("column_renames", {})
 
     clientes = load_data(data_cfg["clientes_path"], tokens)
-    train, train_report = prepare_table(load_data(data_cfg["train_path"], tokens), config, clientes)
+    # raw rows with standardised names only: the training-row rules and the train/test
+    # comparison judge the file as it was given, before any cleaning
+    train_raw = standardize_columns(load_data(data_cfg["train_path"], tokens), renames)
     kaggle_raw = load_data(data_cfg["test_path"], tokens)
+    matches = rows_matching_training(train_raw, standardize_columns(kaggle_raw, renames), data_cfg["id_column"])
+    if matches:
+        raise ValueError(f"{matches} test.csv rows are identical to a train.csv row (every shared column "
+                         "except the id): a possible leak between the two files.")
+    train, train_report = prepare_table(train_raw, config, clientes)
     kaggle, kaggle_report = prepare_table(kaggle_raw, config, clientes)
 
     # The brief allows only train.csv as cross-row context for a Kaggle purchase.
     # Keep the unfilled source separate: no prediction row can enter another's history.
     history = train.copy()
     # Keep gaps here. Each fitted pipeline freezes its own temporal history source,
-    # so CV, nested tuning, holdout and inference share the same protocol.
+    # so CV, nested tuning, holdout and inference share the same protocol. The recipe
+    # carries this prepared table: no fit reloads or re-prepares train.csv.
+    prep_cfg = task_preprocessing_config(config, task, history)
 
     customer_report = validate_customer_ids(train, clientes, data_cfg)
-    train, row_report = drop_training_rows(train, diag_cfg, data_cfg["id_column"], config.get("customers"))
+    train, row_report = drop_training_rows(train, diag_cfg, data_cfg["id_column"], config.get("customers"),
+                                           raw=train_raw, schema_config=config.get("schema"))
+    date_column = data_cfg["date_column"]
+    month_report = months_without_purchases({"train": train[date_column], "test": kaggle[date_column]})
     train = task_package.preprocessing.select_training_rows(train, config)
     # Date order (then id): positions follow time, so an internal split without shuffling
     # (e.g. encoder "target_blocked") cuts contiguous time blocks (nb11 3).
@@ -201,12 +218,13 @@ def prepare_task_data(config: dict, task: str) -> dict:
             "placeholders": report_placeholders(data_cfg["train_path"], diag_cfg),
             "train_cleaning": train_report, "test_cleaning": kaggle_report,
             "customer_ids": customer_report, "training_rows": row_report,
+            "months_without_purchases": month_report,
         },
     }
 
 
 # the libraries a saved pipeline depends on: a model must be loaded with the versions it was saved with
-_PICKLE_LIBRARIES = ("scikit-learn", "xgboost", "numpy", "pandas", "scipy", "joblib", "category-encoders")
+_PICKLE_LIBRARIES = ("scikit-learn", "xgboost", "numpy", "pandas", "scipy", "joblib")
 
 
 def library_versions() -> dict:

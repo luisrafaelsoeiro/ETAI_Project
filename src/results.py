@@ -1,8 +1,11 @@
 """
-Saving results, shared by both tasks: one row per run in the scoreboard (`save_scores`), each
+Saving results, shared by both tasks: one row per run in the scoreboard (`save_scores`, with the
+preprocessing recipe's hash from `save_preprocessing_recipe`), each
 run's settings and full report (`save_run`), and the predictions for test.csv
 (`save_predictions`, in the Kaggle submission format).
 """
+import hashlib
+import json
 import os
 
 import numpy as np
@@ -13,6 +16,37 @@ MODEL_ABBREVIATIONS = {
     "random_forest": "rf", "extra_trees": "et", "svm": "svm", "knn": "knn",
     "oblique_tree": "ot", "oblique_random_forest": "orf", "gradient_boosting": "gb", "hist_gradient_boosting": "hgb", "xgboost": "xgb",
 }
+
+
+def preprocessing_fingerprint(recipe: dict) -> tuple:
+    """
+    (12-character hash, hashed content) of a task's merged preprocessing recipe
+    (`task_preprocessing_config`), for the scoreboard's `preprocessing_hash` column.
+
+    Covers the recipe only: feature lists, encoder, scaler, transform, imputation, anomaly
+    score, past labels, and the history settings (`diagnostics.customer_history`). The history
+    step's copies of the cleaning sections (data, schema, diagnostics, customers, dtypes) and
+    its source table are left out, so cleaning or split changes keep the same hash.
+    Hash: SHA-256 of the canonical JSON (sorted keys), first 12 hex characters.
+    """
+    content = {key: value for key, value in recipe.items() if key != "customer_history"}
+    if "customer_history" in recipe:
+        content["customer_history"] = (recipe["customer_history"].get("diagnostics", {})
+                                       .get("customer_history", {}))
+    canonical = json.dumps(content, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:12], json.loads(canonical)
+
+
+def save_preprocessing_recipe(results_dir: str, recipe: dict) -> str:
+    """Writes the hashed recipe to `results_dir/preprocessing_<hash>.json` (once per hash) and
+    returns the hash, so a scoreboard row can be traced back to its recipe."""
+    digest, content = preprocessing_fingerprint(recipe)
+    path = os.path.join(results_dir, f"preprocessing_{digest}.json")
+    if not os.path.exists(path):
+        os.makedirs(results_dir, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as file:
+            json.dump(content, file, indent=2, sort_keys=True)
+    return digest
 
 
 def save_scores(path: str, row: dict) -> pd.DataFrame:
