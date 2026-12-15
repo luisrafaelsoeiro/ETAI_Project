@@ -33,7 +33,8 @@ from src.cleaning import prepare_table  # noqa: E402
 from src.data import load_data, report_placeholders, standardize_columns, validate_schema  # noqa: E402
 from src.evaluate import select_scoring, temporal_folds  # noqa: E402
 from src.pipeline import build_pipeline, predict_new_records, prepare_task_data  # noqa: E402
-from src.cleaning import apply_consistency_rules, clean_dataset, fill_from_customer_history
+from src.cleaning import (add_derived_features, apply_consistency_rules, clean_dataset, drop_training_rows,
+                          fill_from_customer_history)
 from src.preprocessing import (
     RowBoundedImputer,
     SELECTION_METHODS,
@@ -136,7 +137,7 @@ def test_ticket_ratio_compares_tax_inclusive_amounts_and_handles_zero_history():
 def test_history_is_refitted_at_outer_inner_and_holdout_boundaries():
     from unittest.mock import patch
     from sklearn.base import clone
-    from src.history import CustomerHistoryFiller
+    from src.history import CustomerHistoryFiller, HistorySource
 
     dates = pd.to_datetime(["2020-01-01", "2020-02-01", "2021-01-01", "2021-02-01",
                             "2022-01-01", "2022-02-01"])
@@ -145,11 +146,16 @@ def test_history_is_refitted_at_outer_inner_and_holdout_boundaries():
                            "spend_next_90d": [999.] * 6})
     diagnostics = {"customer_history": {"use": True, "key": "customer_id", "date_column": "purchase_date",
                                         "order_column": "prior_purchase_count", "last_observed_columns": ["payment_type"]}}
-    cfg = {"data": {"train_path": "mock.csv", "id_column": "id"}, "diagnostics": diagnostics}
+    cfg = {"data": {"train_path": "mock.csv", "id_column": "id"}, "diagnostics": diagnostics,
+           "source": HistorySource(source, ["spend_next_90d"])}
+    assert copy.deepcopy(cfg)["source"] is cfg["source"], "recipes and clones share one source"
+    assert "spend_next_90d" not in cfg["source"].table, "the source never holds a target"
+    assert "No history source" in expect_error(CustomerHistoryFiller({**cfg, "source": None}).fit, source.iloc[:2])
     queries = source.drop(columns="spend_next_90d").iloc[[4, 5]].copy()
     queries.loc[queries.index[1], "payment_type"] = np.nan
     outer_train = source.iloc[:2].drop(columns="spend_next_90d")
-    with patch("src.history.load_data", return_value=source), patch("src.history.prepare_table", return_value=(source, None)):
+    reading = AssertionError("fit must not read or prepare a file")
+    with patch("src.history.load_data", side_effect=reading), patch("src.history.prepare_table", side_effect=reading):
         outer = CustomerHistoryFiller(cfg).fit(outer_train)
         assert outer.transform(queries).iloc[1].payment_type == "A", "query C must not fill the later validation query"
         assert not set(outer.history_.id) & {2, 3, 4, 5}, "embargo and future purchases stay outside the source"
@@ -526,6 +532,27 @@ def test_history_fill_uses_the_customers_past_purchases_only():
     assert later_only["payment_type"].isna().all(), "a later purchase must never fill an earlier one"
 
 
+def test_ratios_are_recomputed_after_the_history_fill():
+    cfg = config()
+    day = pd.Timestamp("2024-01-01")
+    history = pd.DataFrame({
+        "id": [1, 2, 3], "customer_id": [7, 7, 7],
+        "purchase_date": [day, day + pd.Timedelta(days=10), day + pd.Timedelta(days=40)],
+        "prior_purchase_count": [0, 1, 2], "customer_tenure_days": [0., 10., 40.],
+        "days_since_previous_purchase": [0., 10., np.nan], "prior_mean_gap_days": [0., 0., np.nan],
+        "prior_std_gap_days": [0., 0., 3.], "payment_type": ["A", "A", "A"],
+        "net_total": [10., 10., 10.], "cost": [5., 5., 5.],
+    })
+    derived = cfg["diagnostics"]["derived_features"]
+    table = add_derived_features(history, {k: derived[k] for k in ["overdue_ratio", "gap_variability", "margin"]})
+    assert table[["overdue_ratio", "gap_variability"]].iloc[2].isna().all(), "cleaning computed them before the fill"
+    out, report = fill_from_customer_history(table, table, cfg["diagnostics"], "id")
+    assert out.loc[2, "days_since_previous_purchase"] == 30 and out.loc[2, "prior_mean_gap_days"] == 10
+    assert out.loc[2, "overdue_ratio"] == 3 and np.isclose(out.loc[2, "gap_variability"], .3)
+    recomputed = report[report.step.eq("derived feature recomputed after the history fill")]
+    assert set(recomputed.column) == {"overdue_ratio", "gap_variability"}, "a ratio that reads no filled column is untouched"
+
+
 def test_history_fill_never_uses_other_query_rows():
     day = pd.Timestamp("2024-01-01")
     allowed = pd.DataFrame({
@@ -672,12 +699,84 @@ def test_schema_validation_flags_and_repairs():
     table.loc[table.index[1], "cost"] = "twelve"                     # not a number
     table["purchase_date"] = table["purchase_date"].astype(object)
     table.loc[table.index[2], "purchase_date"] = str((pd.Timestamp.today() + pd.Timedelta(days=1)).date())  # in the future
+    table["line_item_count"] = table["line_item_count"].astype(float)
+    table.loc[table.index[3], "line_item_count"] = 3.4                  # a count can't have decimals
+    table.loc[table.index[4], "line_item_count"] = 2 + 1e-9             # float noise: rounded
     out, report = validate_schema(table, cfg["schema"], cfg["diagnostics"]["non_negative_columns"])
     counts = report.set_index(["step", "column"])["values"]
-    assert counts[("schema: outside valid range", "purchase_date")] == 1, "a future purchase date is out of range"
+    assert counts[("schema: outside valid range -> NaN", "purchase_date")] == 1, "a future purchase date is out of range"
+    assert pd.api.types.is_datetime64_any_dtype(out["purchase_date"]), "the date is parsed once, here"
+    assert pd.isna(out["purchase_date"].iloc[2]) and out["purchase_date"].drop(index=table.index[2]).notna().all()
     assert counts[("schema: label not allowed -> NaN", "payment_type")] == 1 and pd.isna(out["payment_type"].iloc[0])
     assert counts[("schema: non-numeric -> NaN", "cost")] == 1 and pd.api.types.is_numeric_dtype(out["cost"])
+    assert counts[("schema: non-integer value -> NaN", "line_item_count")] == 1 and pd.isna(out["line_item_count"].iloc[3])
+    assert counts[("schema: near-integer value rounded", "line_item_count")] == 1 and out["line_item_count"].iloc[4] == 2
     assert "Missing required columns" in expect_error(validate_schema, table.drop(columns=["net_total"]), cfg["schema"])
+
+
+def test_invalid_labels_become_missing_and_leave_only_the_rows_that_need_them():
+    cfg = config()
+    train = standardize_columns(load_data(cfg["data"]["train_path"]).head(4), cfg["diagnostics"]["column_renames"])
+    train["repeat_purchase_90d"] = [1, 2, 0, 1]                        # 2 is not a 0/1 label
+    train["spend_next_90d"] = [100., np.nan, np.nan, -5.]              # a spend can't be negative
+    out, report = validate_schema(train, cfg["schema"], cfg["diagnostics"]["non_negative_columns"])
+    assert out["repeat_purchase_90d"].isna().tolist() == [False, True, False, False]
+    assert out["spend_next_90d"].isna().tolist() == [False, True, True, True]
+    kept, rows = drop_training_rows(out, cfg["diagnostics"], "id", raw=train, schema_config=cfg["schema"])
+    assert kept.index.tolist() == [0, 2, 3], "the bad 0/1 label drops the row; the bad spend does not"
+    assert rows.set_index("rule").loc["invalid label", "rows_removed"] == 1
+    regression_rows = TASKS["regression"].preprocessing.select_training_rows(kept, cfg)
+    assert regression_rows.index.tolist() == [0], "a missing spend only leaves the regression rows"
+
+
+def test_training_rows_are_judged_on_the_raw_file():
+    cfg = config()
+    raw = standardize_columns(load_data(cfg["data"]["train_path"]).iloc[100:105], cfg["diagnostics"]["column_renames"])
+    raw = raw.reset_index(drop=True)
+    raw.loc[1] = raw.loc[0].copy()
+    raw.loc[1, "id"] = raw.loc[0, "id"] + 1_000_000                    # an exact duplicate with its own id
+    raw["purchase_date"] = raw["purchase_date"].astype(object)
+    raw.loc[2, "purchase_date"] = str((pd.Timestamp.today() + pd.Timedelta(days=30)).date())  # in the future
+    table, _ = prepare_table(raw, cfg)
+    assert pd.isna(table.loc[2, "purchase_date"]), "the future date is NaT after validation"
+    kept, rows = drop_training_rows(table, cfg["diagnostics"], "id", cfg["customers"], raw=raw, schema_config=cfg["schema"])
+    removed = rows.set_index("rule")["rows_removed"]
+    assert removed["exact duplicates (ignoring id)"] == 1 and removed["no valid purchase date"] == 1
+    assert kept.index.tolist() == [0, 3, 4]
+    # Two raw rows that only cleaning makes equal are different purchases: both stay.
+    twins = raw.loc[[0, 3]].copy()
+    for column in twins.columns.drop("id"):
+        twins.loc[3, column] = twins.loc[0, column]
+    twins.loc[3, "spend_365d"] = 1_000_000_000                          # a placeholder, NaN after cleaning
+    twins.loc[0, "spend_365d"] = np.nan
+    cleaned, _ = prepare_table(twins, cfg)
+    assert len(drop_training_rows(cleaned, cfg["diagnostics"], "id", cfg["customers"])[0]) == 1, "the cleaned rows are equal"
+    assert len(drop_training_rows(cleaned, cfg["diagnostics"], "id", cfg["customers"], raw=twins,
+                                  schema_config=cfg["schema"])[0]) == 2, "the raw rows are not"
+
+
+def test_placeholder_is_checked_on_every_amount():
+    from src.cleaning import flag_invalid_values
+    cfg = config()["diagnostics"]
+    amounts = ["spend_30d", "spend_90d", "spend_180d", "prior_total_spend", "net_total", "cost"]
+    assert set(amounts) <= set(cfg["placeholder_columns"])
+    assert not {"prior_purchase_count", "days_since_previous_purchase", "id"} & set(cfg["placeholder_columns"])
+    table = pd.DataFrame({c: [10., 1_000_000_000.] for c in amounts})
+    flag_invalid_values(table, cfg)
+    assert table.iloc[1].isna().all() and table.iloc[0].eq(10.).all()
+
+
+def test_train_test_matches_and_empty_months_are_detected():
+    from src.data import months_without_purchases, rows_matching_training
+    train = pd.DataFrame({"id": [1, 2], "customer_id": [7, 8], "net_total": [10., np.nan]})
+    test = pd.DataFrame({"id": [3, 4], "customer_id": [7, 8], "net_total": [10., 5.]})
+    assert rows_matching_training(train, test, "id") == 1, "only the id differs"
+    dates = pd.to_datetime(["2024-01-05", "2024-02-01", "2024-04-30"])
+    report = months_without_purchases({"train": dates, "empty": pd.Series([], dtype="datetime64[ns]")}).set_index("file")
+    assert report.loc["train", "months_without_purchases"] == 1 and report.loc["train", "empty_months"] == "2024-03"
+    assert report.loc["empty", "months"] == 0
+    for task in TASKS:
+        assert task_data(task)["reports"]["months_without_purchases"]["months_without_purchases"].eq(0).all()
 
 
 def test_label_window_is_checked_on_labelled_rows_only():

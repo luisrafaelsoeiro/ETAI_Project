@@ -63,6 +63,10 @@ def standardize_columns(df: pd.DataFrame, column_renames: dict) -> pd.DataFrame:
     return out
 
 
+# an integer column may differ from a whole number by float noise only (3.0000001 -> 3)
+INTEGER_TOLERANCE = 1e-6
+
+
 def _resolve_bound(value):
     """A range limit from config: a number or date, or a keyword resolved when the check runs --
     `current_year` (e.g. 2026) or `today` (today's date) -- so a limit like "no registration in
@@ -80,11 +84,15 @@ def validate_schema(df: pd.DataFrame, schema_config: dict, non_negative_columns=
     returns (df, report). Stateless and row-preserving.
       - required columns: an error if one is missing; unexpected extra columns are reported;
       - expected data types: numeric columns that are not numeric are coerced (values that
-        can't be read as numbers -> NaN, counted); dates that don't parse are counted;
-      - valid ranges: values outside [min, max] are counted (`clean_dataset` turns them
-        into NaN). Every non-negative column gets min 0 automatically. A limit can be the
-        keyword `current_year` or `today`. With `out_of_range_to_nan: true` (used for the
-        customer table, which has no later cleaning step) the values are set to NaN here;
+        can't be read as numbers -> NaN, counted); date columns are parsed here, once, and
+        stored as datetimes (a date that doesn't parse -> NaT, counted); an integer column
+        within `INTEGER_TOLERANCE` of a whole number is rounded (float noise), any other
+        decimal -> NaN (a count of 3.4 is impossible), both counted;
+      - valid ranges: values outside [min, max] are counted (`clean_dataset` turns the
+        negative ones into NaN). Every non-negative column gets min 0 automatically. A limit
+        can be the keyword `current_year` or `today`. A range with `to_nan: true` (the
+        purchase date, the targets), or every range with `out_of_range_to_nan: true` (the
+        customer table, which has no later cleaning step), sets the values to NaN here;
       - label window (labelled rows only, `label_window`): a row that carries a target must
         leave its whole label horizon before the label cutoff (date + horizon_days <
         label_cutoff), otherwise its label was measured on an incomplete window. Counted only;
@@ -115,11 +123,17 @@ def validate_schema(df: pd.DataFrame, schema_config: dict, non_negative_columns=
     for column in types.get("date", []):
         if column in out.columns:
             parsed = pd.to_datetime(out[column], errors="coerce")
-            add("schema: unparseable date", column, parsed.isna().sum() - out[column].isna().sum(), "date")
+            add("schema: unparseable date -> NaT", column, parsed.isna().sum() - out[column].isna().sum(), "date")
+            out[column] = parsed
     for column in types.get("integer", []):
-        if column in out.columns:
-            values = out[column].dropna()
-            add("schema: non-integer value", column, (values != np.round(values)).sum(), "integer")
+        if column in out.columns and not pd.api.types.is_integer_dtype(out[column]):
+            values = out[column].astype(float)
+            rounded = np.round(values)
+            decimal = values.notna() & values.ne(rounded)
+            noise = decimal & (values - rounded).abs().le(INTEGER_TOLERANCE)
+            add("schema: near-integer value rounded", column, noise.sum(), f"|x - round(x)| <= {INTEGER_TOLERANCE}")
+            add("schema: non-integer value -> NaN", column, (decimal & ~noise).sum(), "integer")
+            out[column] = rounded.where(~decimal | noise)
 
     ranges = {c: {"min": 0} for c in non_negative_columns}
     for column, bounds in schema_config.get("ranges", {}).items():
@@ -139,9 +153,9 @@ def validate_schema(df: pd.DataFrame, schema_config: dict, non_negative_columns=
             outside |= values > high
         outside = outside.fillna(False).astype(bool)
         rule = f"[{low if low is not None else '-inf'}, {high if high is not None else 'inf'}]"
-        if schema_config.get("out_of_range_to_nan", False):
+        if bounds.get("to_nan", schema_config.get("out_of_range_to_nan", False)):
             add("schema: outside valid range -> NaN", column, outside.sum(), rule)
-            out.loc[outside, column] = np.nan
+            out.loc[outside, column] = pd.NaT if pd.api.types.is_datetime64_any_dtype(out[column]) else np.nan
         else:
             add("schema: outside valid range", column, outside.sum(), rule)
 
@@ -190,6 +204,31 @@ def validate_customer_ids(df: pd.DataFrame, clientes: pd.DataFrame, data_config:
     dated = ordered[ordered["_date"].notna()]                 # rows without a date can't collide
     rows.append(("same customer, same purchase date", dated.duplicated([key, "_date"]).sum()))
     return pd.DataFrame([{"check": check, "rows": int(count)} for check, count in rows])
+
+
+def months_without_purchases(dates_by_file: dict) -> pd.DataFrame:
+    """Report: for each file, the calendar months between its first and last valid date that
+    have no purchase at all (a gap in a timeline expected to be continuous). Report only."""
+    rows = []
+    for name, dates in dates_by_file.items():
+        months = pd.Series(pd.to_datetime(dates, errors="coerce")).dropna().dt.to_period("M")
+        if months.empty:
+            rows.append({"file": name, "first_month": None, "last_month": None, "months": 0,
+                         "months_without_purchases": 0, "empty_months": ""})
+            continue
+        empty = pd.period_range(months.min(), months.max(), freq="M").difference(months.unique())
+        rows.append({"file": name, "first_month": str(months.min()), "last_month": str(months.max()),
+                     "months": len(pd.period_range(months.min(), months.max(), freq="M")),
+                     "months_without_purchases": len(empty), "empty_months": ", ".join(map(str, empty))})
+    return pd.DataFrame(rows)
+
+
+def rows_matching_training(train: pd.DataFrame, test: pd.DataFrame, id_column: str) -> int:
+    """Number of test rows identical to a training row on every shared column except the id
+    (raw values, standardised names). A match hints at a leak between the two files."""
+    shared = [c for c in train.columns if c in test.columns and c != id_column]
+    train_hashes = set(pd.util.hash_pandas_object(train[shared], index=False))
+    return int(pd.util.hash_pandas_object(test[shared], index=False).isin(train_hashes).sum())
 
 
 def standardize_dtypes(df: pd.DataFrame, dtype_config: dict) -> pd.DataFrame:

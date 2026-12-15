@@ -84,7 +84,7 @@ def split_dev_test(X, y, extras, test_set_config: dict, date_column: str = None)
     raise ValueError(f"Unknown test_set strategy: {strategy}. Options: ['temporal', 'stratified']")
 
 
-def task_preprocessing_config(config: dict, task: str) -> dict:
+def task_preprocessing_config(config: dict, task: str, history: pd.DataFrame = None) -> dict:
     """The shared `preprocessing` section, overridden by `<task>.preprocessing` (each task
     keeps the encoder/scaler pair, imputation and extra features its own comparisons
     chose). `extra_numeric_features` / `extra_categorical_features` are appended to the
@@ -92,7 +92,12 @@ def task_preprocessing_config(config: dict, task: str) -> dict:
     `exclude_features` (the shared list plus the task's own) are then removed from every
     feature list by `drop_features`: the analysis of notebook 06 decided they carry no
     signal. A name that is not in the task's lists is an error (a typo would silently
-    keep the column)."""
+    keep the column).
+
+    With customer history on, the recipe carries its source (`customer_history['source']`,
+    a `HistorySource`): `history`, the prepared train.csv table, when given (as
+    `prepare_task_data` does), otherwise train.csv is prepared once here. The history step
+    of every pipeline built from the recipe only cuts that source at its training cutoff."""
     shared = config["preprocessing"]
     override = dict(config[task].get("preprocessing") or {})
     merged = {**shared, **override}
@@ -112,8 +117,12 @@ def task_preprocessing_config(config: dict, task: str) -> dict:
     if config["diagnostics"].get("customer_history", {}).get("use", False):
         if config["test_set"].get("strategy", "temporal") != "temporal":
             raise ValueError("Fold-local history requires temporal splits; disable history for random-split diagnostics.")
+        from src.history import HistorySource          # history imports cleaning; keep this module light
         merged["customer_history"] = {key: config[key] for key in
                                       ("data", "diagnostics", "customers", "schema", "dtypes") if key in config}
+        merged["customer_history"]["source"] = (
+            HistorySource.from_config(config) if history is None
+            else HistorySource(history, config["data"].get("target_columns", [])))
     return merged
 
 
