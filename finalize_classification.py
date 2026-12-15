@@ -1,22 +1,12 @@
-"""Finalise a completed classification run, without CV, Optuna or threshold selection.
+"""Check a frozen classification run and report its historical holdout once.
 
     python finalize_classification.py --run-dir results/<run> [--check-only]
 
-`--run-dir` is the archive of the run that chose the model: the folder `main.py` writes for
-a tuned classifier (results/classification_<model>_<run>/) or a notebook-07 run
-(results/nb07_projection_v2_<run>/). Both hold experiment_config.yaml, frozen_config.yaml,
-comparison.csv, <model>_oof.csv, selected_fold_<i>.joblib and, when the experiment tuned the
-model, final_optuna_trials.csv. A run with tuning off (a learned threshold only) has no study:
-its frozen parameters are empty and the model must be the configured one.
-
-The final model is fit on every eligible labelled row (data["X_labelled"]: development, gap
-and locked-test rows), the same rows as `main.py --refit-on-all-rows`.
-
-Nothing about the run is written in this script: the model, its parameters and threshold
-come from the archived frozen_config.yaml, and are checked against the rest of the archive
-(the Optuna study, the out-of-fold predictions, the saved fold models and the threshold
-policy recomputed from those predictions). Run from the repository root. The root
-config.yaml and the archived files are never modified.
+The archive contains both configurations, fold models, out-of-fold predictions,
+a comparison table and, for tuned runs, the Optuna trials. The check verifies
+the settings and threshold against that evidence. Only the report step fits
+a model on development rows to score the holdout. For delivery, main.py
+--refit-on-all-rows trains on every eligible labelled purchase, including the gap.
 """
 import argparse
 from copy import deepcopy
@@ -35,9 +25,7 @@ from classification import model as cm
 from classification.explainability import check_oof
 from classification.selection import choose_threshold, score_predictions, threshold_window
 from src.evaluate import temporal_folds
-from src.pipeline import (prepare_task_data, save_pipeline, load_pipeline,
-                          predict_new_records)
-from src.results import save_predictions
+from src.pipeline import prepare_task_data, load_pipeline
 
 FROZEN_PROTOCOL = 'projection_v2_frozen_deployment'
 
@@ -164,7 +152,7 @@ def main():
     check_comparison(comparison, selected, run)
     data = prepare_task_data(frozen, 'classification')
     X, y = data['X_dev'], data['y_dev']
-    counts = (len(X), len(data['X_test']), len(data['X_kaggle']), len(data['X_labelled']))
+    counts = (len(X), len(data['X_test']))
     task = frozen['classification']; cfg = frozen['data']; date = cfg['date_column']
     gap = frozen['cv']['gap_days']; dates = data['extras_dev'][date]
     folds = temporal_folds(dates, frozen['cv']['n_splits'], gap)
@@ -180,7 +168,7 @@ def main():
     applied = pipe.get_params(deep=True)
     if any(applied.get(name) != value for name, value in params.items()) or pipe.threshold != threshold:
         raise ValueError('Frozen parameters or threshold were not applied.')
-    print(f'Validated {run.name}: {selected}, counts (development, locked test, test.csv, final fit)={counts}, '
+    print(f'Validated {run.name}: {selected}, counts (development, locked test)={counts}, '
           f'params={params}, threshold={threshold}')
     if args.check_only:
         print('Check only: no fitting, no locked-test evaluation, no submission.')
@@ -199,36 +187,23 @@ def main():
     pd.DataFrame([row]).to_csv(out/'locked_test_metrics.csv', index=False)
     final_comparison(comparison, metrics, threshold, counts[1], selected).to_csv(out/'final_comparison.csv', index=False)
     print(pd.DataFrame([row]).to_string(index=False), flush=True)
-    # Do NOT use metrics to make further decisions. The following fit uses the
-    # identical unfitted template, on every eligible labelled row (development, gap and
-    # locked-test rows), as main.py --refit-on-all-rows does.
-    final = clone(pipe).fit(data['X_labelled'], data['y_labelled'])
-    model_path = save_pipeline(final, out/'classification_pipeline.joblib')
-    loaded = load_pipeline(model_path)
-    predictions = loaded.predict(data['X_kaggle'])
-    np.testing.assert_array_equal(predictions, final.predict(data['X_kaggle']))
-    np.testing.assert_array_equal(predictions[:1], predict_new_records(data['kaggle_raw'].head(1), frozen, 'classification', loaded, data['clientes']))
-    submission = out/'submission.csv'
-    saved = save_predictions(submission, data['extras_kaggle'][cfg['id_column']], predictions,
-                             cfg['submission_id_column'], task['target'], cfg['sample_submission_path'])
     # Preserve the frozen config byte-for-byte, including both false holdout flags.
     copy2(frozen_path, out/'config_classification_final.yaml')
     manifest = {'source_run':run.name,'model':selected,'frozen_params':params,'threshold':threshold,
-                'development_n':counts[0],'locked_test_n':counts[1], 'final_fit_n':counts[3],
-                'kaggle_n':counts[2], 'predicted_returners':int(saved[task['target']].sum()),
-                'frozen_config_sha256':digest,'submission_sha256':hashlib.sha256(submission.read_bytes()).hexdigest()}
+                'development_n':counts[0],'locked_test_n':counts[1],
+                'frozen_config_sha256':digest}
     (out/'manifest.json').write_text(json.dumps(manifest,indent=2),encoding='utf-8')
-    report = '# Final classification — frozen deployment\n\n' + (
+    report = '# Classification — historical holdout\n\n' + (
         f'Source: `{run.name}`. {selected}, parameters {params!r}, threshold={threshold!r}. '
         'No further tuning or model selection. The historical workflow previously inspected this holdout; it is not an untouched independent test.\n\n'
         '| Evaluation | F1 | Precision | Recall | ROC-AUC | Brier | Always-returns F1 |\n|---|---:|---:|---:|---:|---:|---:|\n')
     for title, m in [('Development (nested mean)',comparison.loc[selected]),('Locked test (frozen model)',metrics)]:
         report += '| '+title+' | '+' | '.join(f'{m[k]:.4f}' for k in ['f1','precision','recall','roc_auc','brier','floor'])+' |\n'
-    report += f'\nFinal fit: {manifest["final_fit_n"]} eligible labelled rows (development, gap and locked-test rows). Kaggle: {len(saved)} binary predictions, sample IDs and order checked; {manifest["predicted_returners"]} predicted returners. No Kaggle score is available from the local run.\n'
+    report += '\nThe delivery commands are `python main.py --refit-on-all-rows` and `predict.py`.\n'
     (out/'final_report.md').write_text(report,encoding='utf-8')
     doc = Path('docs/experiments/final_classification.md'); doc.parent.mkdir(parents=True,exist_ok=True)
     doc.write_text(report,encoding='utf-8')
-    print(f'Final Kaggle file: {submission}\nSaved model: {model_path}\nReport: {doc}')
+    print(f'Report: {doc}')
 
 
 if __name__ == '__main__':

@@ -95,7 +95,7 @@ Every rule and modelling choice lives in [`config.yaml`](../config.yaml), with c
 | change the recipe | `<task>.preprocessing` or the shared `preprocessing` section (encoder, scaler, imputation, `exclude_features`, `selection`) |
 | change the numeric imputer | `imputation.numeric_strategy`: median \| mean \| constant \| knn \| iterative \| random_forest; `categorical_helpers: true` lets knn / iterative / random_forest also see the categories; `n_imputations: 5` (iterative only) trains 5 pipelines on drawn datasets and averages them. The imputer is shown on the scoreboard |
 | deliver the final models | `python main.py --refit-on-all-rows`, then `predict.py` (see the [quick start](../README.md#quick-start)); keep both holdout flags false for normal runs |
-| report the historical holdout once | `python finalize_classification.py --run-dir results/classification_oblique_random_forest_<run>` (also refits on all labelled rows: model and Kaggle file in `final_deployment/`) |
+| report the historical holdout once | `python finalize_classification.py --run-dir results/classification_oblique_random_forest_<run>` (report only) |
 | report on the historical holdout after selection | `test_set.evaluate: true` |
 | train delivery models on all eligible labels | `--refit-on-all-rows` or `test_set.refit_on_all_rows: true` |
 | change the explanations | `explain` (rows, background, repeats, LIME seeds, purchases to explain, groups of correlated columns) |
@@ -171,15 +171,15 @@ Keep both test_set flags false during all experiments.
 
 ## Historical holdout reporting
 
-Keep this step separate from training and prediction. `finalize_classification.py` checks an archived run, reports on the historical holdout and then refits the frozen model on every eligible labelled row (development, gap and locked-test rows), the same rows as `main.py --refit-on-all-rows`. Replace the example run paths below and in the explanation commands with real paths from your run. Check the archive first. Only the second command scores the historical period.
-
-The finalisation reads one archived run: `main.py`'s (`results/classification_<model>_<run>/`) or, with the same layout, the 7 December notebook's (`results/nb07_projection_v2_<run>/`). Nothing about the run (name, threshold, parameters, row counts, scores) is hard-coded; everything comes from its `frozen_config.yaml` and is checked against the archive. Run from the repository root.
+Use the archive that `main.py` wrote under `results/classification_<model>_<run>/`. Substitute the actual directory name below. The first command checks the archive. Run the second only for a historical assessment that has not already been recorded for that run.
 
 ```bash
 python finalize_classification.py --run-dir results/classification_oblique_random_forest_<run> --check-only
 python finalize_classification.py --run-dir results/classification_oblique_random_forest_<run>
 ```
 
-The check-only command verifies the selected model, the parameters against the best final trial (or, for a run with tuning off, that the model is the configured one with no frozen parameters), the threshold (recomputed from the archived OOF predictions with the run's threshold policy), the comparison against the fold scores, and the development folds, without fitting or scoring the holdout. The final command fits on the development rows and scores the locked rows once, then refits the unchanged pipeline on every eligible labelled row and writes its model and Kaggle file. It never uses the locked score for decisions. An exclusive local marker prevents repeating the locked evaluation for that archive; if interrupted after the marker is created, inspect the saved files rather than deleting the marker or rerunning blindly.
+The check verifies the saved model settings, threshold, fold scores and out-of-fold predictions. For a tuned run it also checks the best final trial. An untuned run uses the configured model with empty frozen parameters. Both holdout flags stay false in the frozen archive even when the training command requested a delivery refit.
 
-Outputs are under the run's `final_deployment/` directory: `locked_test_metrics.csv`, `final_comparison.csv`, `classification_pipeline.joblib`, `submission.csv`, `config_classification_final.yaml` (a verbatim copy of the archived frozen config), `manifest.json` and `final_report.md`, also written to `docs/experiments/final_classification.md`. The archived 7 December notebook (§12) shows that day's logistic-regression table; it is not rerun.
+The report fits the selected classifier on development rows and scores the historical holdout once. A marker in the run directory blocks a second evaluation of that archive. The existing `final_deployment/` directory holds the marker, metrics, comparison, frozen configuration, manifest and report. The report is also copied to `docs/experiments/final_classification.md`.
+
+Use `python main.py --refit-on-all-rows` to train the delivery models for `predict.py`. The report does not write another model or submission.

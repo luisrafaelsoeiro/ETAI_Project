@@ -52,6 +52,25 @@ class FinalizationTests(unittest.TestCase):
         with self.assertRaises(ValueError): fc.validate_frozen(edited,self.original,self.trials)
         with self.assertRaises(ValueError): fc.validate_frozen(self.frozen,self.original,self.trials.iloc[:39])
 
+    def test_delivery_flags_do_not_change_the_frozen_experiment(self):
+        self.original['test_set'].update(evaluate=True, refit_on_all_rows=True)
+        fc.validate_frozen(self.frozen, self.original, self.trials)
+        self.frozen['test_set']['refit_on_all_rows'] = True
+        with self.assertRaises(ValueError):
+            fc.validate_frozen(self.frozen, self.original, self.trials)
+
+    def test_untuned_archive_uses_only_the_configured_model(self):
+        self.original['classification']['tuning']['enabled'] = False
+        self.frozen['classification']['frozen_params'] = {}
+        self.assertEqual(fc.validate_frozen(self.frozen, self.original, None), (SELECTED, {}))
+        self.frozen['classification']['frozen_params'] = {'estimator__model__C': .25}
+        with self.assertRaises(ValueError):
+            fc.validate_frozen(self.frozen, self.original, None)
+        self.frozen['classification']['frozen_params'] = {}
+        self.frozen['classification']['model']['params']['C'] = 1.5
+        with self.assertRaises(ValueError):
+            fc.validate_frozen(self.frozen, self.original, None)
+
     def test_unrelated_recipe_changes_rejected(self):
         edited=deepcopy(self.frozen); edited['cv']['gap_days']=0
         with self.assertRaises(ValueError): fc.validate_frozen(edited,self.original,self.trials)
@@ -81,22 +100,20 @@ class FinalizationTests(unittest.TestCase):
         self.assertTrue(table.threshold.iloc[:2].isna().all())
 
     def test_synthetic_end_to_end_and_repeat_guard(self):
-        # Real sklearn fit, real persistence and submission validation; only data
+        # Check a real sklearn fit and the holdout report. Only data
         # preparation / pipeline factory are mocked to keep this a tiny test.
         X=pd.DataFrame({'x':[-4,-3,-2,-1,1,2,3,4,5,6,7,8]})
         y=pd.Series([0,1,0,0,1,0,1,1,1,0,1,1]); dates=pd.Series(pd.date_range('2020-01-01',periods=12,freq='30D'))
         tr=np.arange(6); va=np.arange(6,12); folds=[(tr,va)]
-        hold=pd.DataFrame({'x':[-1.5,-.5,.5,1.5]}); hy=pd.Series([0,0,1,1]); kag=pd.DataFrame({'x':[-2.,0.,2.]})
+        hold=pd.DataFrame({'x':[-1.5,-.5,.5,1.5]}); hy=pd.Series([0,0,1,1])
         fold=ThresholdClassifier(Pipeline([('model',LogisticRegression(C=.25))])).fit(X.iloc[tr],y.iloc[tr])
         prob=fold.predict_proba(X.iloc[va])[:,1]
         threshold,_=choose_threshold(y.iloc[va],prob,dates.iloc[va],18)
         frozen=deepcopy(self.frozen); frozen['classification']['threshold']=threshold
         pipe=ThresholdClassifier(Pipeline([('model',LogisticRegression(C=.25))]),threshold=threshold)
         oof=pd.DataFrame({'position':va,'date':dates.iloc[va].to_numpy(),'y':y.iloc[va].to_numpy(), 'fold':1,'probability':prob,'threshold':threshold,'prediction':(prob>=threshold).astype(int)})
-        gap=pd.DataFrame({'x':[9.]}); gy=pd.Series([1])
         data={'X_dev':X,'y_dev':y,'extras_dev':pd.DataFrame({'date':dates}), 'X_test':hold,'y_test':hy,
-              'X_labelled':pd.concat([X,gap,hold],ignore_index=True),'y_labelled':pd.concat([y,gy,hy],ignore_index=True),
-              'X_kaggle':kag,'extras_kaggle':pd.DataFrame({'ID':[10,11,12]}),'kaggle_raw':kag,'clientes':None,'preprocessing_config':{}}
+              'preprocessing_config':{}}
         prev=Path.cwd()
         with tempfile.TemporaryDirectory() as d:
             try:
@@ -107,18 +124,17 @@ class FinalizationTests(unittest.TestCase):
                 pd.DataFrame({'f1':[.74],'precision':[.66],'recall':[.83],'roc_auc':[.77],'brier':[.19],'floor':[.71]},index=pd.Index([SELECTED],name='model')).to_csv(run/'comparison.csv')
                 pd.DataFrame({'validation_f1':[.74]},index=pd.Index([1],name='fold')).to_csv(run/f'{SELECTED}_fold_scores.csv')
                 oof.to_csv(run/f'{SELECTED}_oof.csv',index=False); save_pipeline(fold,run/'selected_fold_1.joblib')
-                pd.DataFrame({'ID':[10,11,12],'repeat_purchase_90d':[0,0,0]}).to_csv('sample.csv',index=False)
-                with patch.object(fc,'prepare_task_data',return_value=data), patch.object(fc,'temporal_folds',return_value=folds), patch.object(fc.cm,'build_configured_pipeline',return_value=pipe), patch.object(fc,'predict_new_records',side_effect=lambda raw,cfg,task,model,customers:model.predict(raw)):
+                with patch.object(fc,'prepare_task_data',return_value=data), patch.object(fc,'temporal_folds',return_value=folds), patch.object(fc.cm,'build_configured_pipeline',return_value=pipe):
                     with patch.object(sys,'argv',['finalize_classification.py','--run-dir',str(run),'--check-only']): fc.main()
                     out=run/'final_deployment'; self.assertFalse(out.exists())
                     with patch.object(sys,'argv',['finalize_classification.py','--run-dir',str(run)]):
                         fc.main()
                         with self.assertRaises(FileExistsError): fc.main()
-                    self.assertEqual(pd.read_csv(out/'submission.csv').ID.tolist(),[10,11,12])
+                    self.assertFalse((out/'submission.csv').exists() or (out/'classification_pipeline.joblib').exists(),
+                                     'the finalisation makes no second delivery model or Kaggle file')
                     self.assertEqual(len(pd.read_csv(out/'locked_test_metrics.csv')),1)
                     self.assertEqual((out/'config_classification_final.yaml').read_bytes(),(run/'frozen_config.yaml').read_bytes())
                     self.assertTrue((out/'manifest.json').exists())
-                    self.assertEqual(__import__('json').loads((out/'manifest.json').read_text(encoding='utf-8'))['final_fit_n'],17)
                     # a comparison that disagrees with its own fold scores is rejected
                     pd.DataFrame({'validation_f1':[.70]},index=pd.Index([1],name='fold')).to_csv(run/f'{SELECTED}_fold_scores.csv')
                     with patch.object(sys,'argv',['finalize_classification.py','--run-dir',str(run),'--check-only']):
