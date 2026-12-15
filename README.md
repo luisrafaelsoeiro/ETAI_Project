@@ -48,7 +48,7 @@ python main.py --refit-on-all-rows
 python predict.py data/raw/test.csv results/purchase_predictions.csv --submissions-dir results/replayed
 ```
 
-The first command evaluates on development folds, fixes the settings and refits on all eligible labelled purchases. It writes fitted pipelines and library versions to `models/`. The second loads these pipelines without retraining. Allow roughly 30–40 minutes for training on a laptop. Runtime depends on hardware.
+The first command evaluates on development folds, fixes the settings and refits on all eligible labelled purchases. It writes fitted pipelines and library versions to `models/`. The second loads these pipelines without retraining. Allow extra time for the nested search and the 1,000-row SHAP analysis. A full Windows run with notebooks running in parallel took about two hours.
 
 | Output | Contents |
 |---|---|
