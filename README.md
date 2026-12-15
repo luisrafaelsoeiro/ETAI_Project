@@ -4,7 +4,7 @@ For each purchase at **Everything & Then Some, Ltd.**, we estimate whether the c
 
 **Team:** David Carrilho (20231693) · Diogo Padilha (20260620) · Luís Soeiro (20211536) · Maria Inês Santos (20231630)
 
-[Run the pipeline](#quick-start) · [Results](#results) · [Notebooks](#notebooks) · [Dashboard](#dashboard-for-the-commercial-team) · [Decision guide](docs/README.md) · [Technical reference](docs/running.md)
+[Run the pipeline](#quick-start) · [Results](#results) · [Notebooks](#notebooks) · [Dashboard](dashboard/ETAI_dashboard.pbix) · [Decision guide](docs/README.md) · [Technical reference](docs/running.md)
 
 ## Results
 
@@ -99,7 +99,7 @@ For a short review, start with **07** and **08**. Use **00–06** to trace the d
 
 ## Dashboard for the commercial team
 
-`dashboard/ETAI_dashboard.pbix` (Power BI Desktop) reads `data/dashboard/purchases_clean.csv` and `data/dashboard/customers_clean.csv`, both written by notebook 10. It uses the training purchases only (6,469 purchases, 607 customers, July 2015 to February 2025). Every page can be filtered by year, salesperson, commercial zone and payment type. Screenshots are in [dashboard/screenshots](dashboard/screenshots/).
+[Open the dashboard (ETAI_dashboard.pbix)](dashboard/ETAI_dashboard.pbix) in Power BI Desktop. It reads `data/dashboard/purchases_clean.csv` and `data/dashboard/customers_clean.csv`, both written by notebook 10. It uses the training purchases only (6,469 purchases, 607 customers, July 2015 to February 2025). Every page can be filtered by year, salesperson, commercial zone and payment type. Screenshots are in [dashboard/screenshots](dashboard/screenshots/).
 
 | Page | What it shows | What it means for the business |
 |---|---|---|
