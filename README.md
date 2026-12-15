@@ -4,7 +4,7 @@ For each purchase at **Everything & Then Some, Ltd.**, we estimate whether the c
 
 **Team:** David Carrilho (20231693) · Diogo Padilha (20260620) · Luís Soeiro (20211536) · Maria Inês Santos (20231630)
 
-[Run the pipeline](#quick-start) · [Results](#results) · [Notebooks](#notebooks) · [Decision guide](docs/README.md) · [Technical reference](docs/running.md)
+[Run the pipeline](#quick-start) · [Results](#results) · [Notebooks](#notebooks) · [Dashboard](#dashboard-for-the-commercial-team) · [Decision guide](docs/README.md) · [Technical reference](docs/running.md)
 
 ## Results
 
@@ -96,6 +96,25 @@ For a short review, start with **07** and **08**. Use **00–06** to trace the d
 | [09 · Deployment](notebooks/09_missing_values_and_deployment.ipynb) | How do the saved models handle incomplete or unfamiliar purchases? |
 | [10 · Dashboard](notebooks/10_dashboard_export.ipynb) | Which cleaned files feed Power BI? |
 | [11 · Retraining](notebooks/11_time_dependent_checks.ipynb) | What did the historical logistic regression study find? |
+
+## Dashboard for the commercial team
+
+`dashboard/ETAI_dashboard.pbix` (Power BI Desktop) reads `data/dashboard/purchases_clean.csv` and `data/dashboard/customers_clean.csv`, both written by notebook 10. It uses the training purchases only (6,469 purchases, 607 customers, July 2015 to February 2025). Every page can be filtered by year, salesperson, commercial zone and payment type. Screenshots are in [dashboard/screenshots](dashboard/screenshots/).
+
+| Page | What it shows | What it means for the business |
+|---|---|---|
+| Overview | 56.0% of purchases are followed by another within 90 days. The yearly rate moves between 48.1% (2022) and 63.3% (2017). Returning customers spend €1,921.53 on average in those 90 days. | After almost half of all purchases the customer does not come back within 90 days, so there is room for retention actions. The rate has risen each year since 2022 (2025 covers only January and February). |
+| Recency & Frequency | 72.6% return when the previous purchase was at most 30 days earlier, against 28.9% after more than a year. With no purchase in the previous 90 days the rate is 37.9%; with five or more it is above 94%. | Recency and frequency are the strongest signals in the data. A customer who passes 90 days without buying is the natural moment for an incentive. |
+| Commercial Profile | The repeat rate varies by salesperson, from 39.4% (VLOOKUP Master 4) to 62.4% (VLOOKUP Master 1), and by zone (56.5% in zone 4 against 41% and 36% in zones 2 and 3). Groups with fewer than 30 purchases are hidden. | Part of the difference comes from the customers each salesperson serves, so this is not a ranking of people. It does show where follow-up practices are worth comparing. |
+| Customers | 629 of the 1,143 customers have purchases on record. Customers who joined in 2015–2017 return 57–67% of the time, against 25–49% for those who joined in 2018–2022. The most active customers return after 80–100% of their purchases. | A few loyal accounts drive a large share of the purchases and deserve dedicated account management. Newer cohorts need more effort to retain. |
+| Key Drivers | The Power BI key influencers visual, run on the same data, ranks the factors and segments linked to a return. | It gives the commercial team a quick, model-free view of which customer profiles return least, to compare with the SHAP explanations of the classifier. |
+| Calendar | Q2 has the highest rate (58.6%) and Q1 the lowest (53.9%). December reaches 58.8% against 55.7% for the rest of the year. The last 7 days of the month differ by only one point (56.7% against 55.7%). | The calendar effects are small. Timing a campaign by season adds little compared with acting on recency. |
+
+**First-time buyers.** Only 33.7% of first purchases are followed by another within 90 days, and the classifier is weakest on this group (F1 0.30). A welcome offer after the first purchase is the clearest action the data supports for them.
+
+![Dashboard overview](dashboard/screenshots/01_overview.jpg)
+
+To open it on another computer, point both sources at your copy of the repository: **Transform data → Data source settings → Change source**, then **Refresh**.
 
 ## Repository structure
 
