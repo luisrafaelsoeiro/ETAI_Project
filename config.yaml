@@ -2,7 +2,7 @@
 # Model choice uses temporal performance, consistency, effect size and complexity.
 # See docs/evaluation_corrections.md (section 5) for the corrected test and earlier criteria.
 
-# DATA
+# 1. Input files and identifiers
 data:
   train_path: data/raw/train.csv
   test_path: data/raw/test.csv
@@ -18,7 +18,7 @@ data:
   # random_noise: pure noise (corr with target -0.012), nb01 5.1
   drop_columns: [random_noise]
 
-# VALIDATION 
+# 2. Input validation
 schema:
   required_columns: [id, customer_id, purchase_date, total_payable, gross_total, net_total,
                      total_tax, shipping_cost, global_discount_total, line_discount_total, cost,
@@ -69,7 +69,7 @@ schema:
     warehouse: 'Final Excel Warehouse \d+'
     document_series: 'Ctrl Z Series \d+'
 
-# CLEANING RULES
+# 3. Cleaning and feature construction
 diagnostics:
   date_column: purchase_date
   column_renames:
@@ -434,10 +434,7 @@ dtypes:
     - island
     - municipality
 
-# ---------------------------------------------------------------------------------------------
-# 4. VALIDATION DESIGN (nb01 6-7)
-# ---------------------------------------------------------------------------------------------
-# Reserve the previously observed temporal holdout for reporting after model selection.
+# 4. Temporal validation and holdout
 test_set:
   strategy: temporal       # test.csv lies strictly after train.csv in time
   size: 0.2
@@ -458,9 +455,7 @@ walk_forward:
   retrain_every_months: [1, 3, 6, 18]
   gap_days: 90
 
-# ---------------------------------------------------------------------------------------------
-# 5. PREPROCESSING RECIPE -- fitted inside the model Pipeline (`build_preprocessor`; nb05 1)
-# ---------------------------------------------------------------------------------------------
+# 5. Shared preprocessing defaults (task settings override these)
 preprocessing:
   numeric_features:
     - net_total
@@ -591,21 +586,19 @@ preprocessing:
   anomaly: {method: none, n_neighbors: 20, random_state: 42}
   random_state: 42
 
-# ---------------------------------------------------------------------------------------------
-# 6. TASKS -- what differs between the classifier and the regressor
-# ---------------------------------------------------------------------------------------------
+# 6. Classification
 classification:
   target: repeat_purchase_90d
   metrics: [accuracy, f1, roc_auc, precision, recall, balanced_accuracy, average_precision, brier, log_loss]
   # F1 compares classifiers. Older screening experiments in notebooks 05–06 used accuracy.
   selection_metric: f1                # compare classifiers by F1. Inner tuning uses tuning.metric (ROC-AUC).
-  # scaling-sensitive model used to compare encoder x scaler pairs (trees ignore scaling)
-  comparison_model: {type: logistic_regression, params: {max_iter: 2000}}
-  candidate_models:
-    - {type: dummy, params: {strategy: most_frequent}}
-    - {type: logistic_regression, params: {max_iter: 2000}}
-    - {type: decision_tree, params: {max_depth: 5, random_state: 42}}
-    - {type: random_forest, params: {n_estimators: 300, min_samples_leaf: 5, n_jobs: -1, random_state: 42}}
+  # Notebook 07 compares the calendar variants across four seeds. Use seed 42 for delivery.
+  # params overrides the selected model_defaults only.
+  model: {type: oblique_random_forest, params: {}}
+  experiment_protocol: projection_v2_nested_f1
+  threshold: 0.5                     # the decision threshold of predict() and the Kaggle file
+  # Fixed 0.5 beat both learned policies in the calendar study (notebook 07).
+  threshold_policy: {mode: fixed}
   # Notebook 05 compares transforms. Notebook 06 covers exclusions and the first-purchase flag.
   preprocessing:
     encoder: target
@@ -617,21 +610,10 @@ classification:
     extra_numeric_features: [active_windows, purchase_month, purchase_weekday, purchase_quarter,
                              purchase_month_sin, purchase_month_cos, purchase_month_end,
                              purchase_holiday_season]
-  # Notebook 07 compares the calendar variants across four seeds. Use seed 42 for delivery.
-  # params overrides the selected model_defaults only.
-  model: {type: oblique_random_forest, params: {}}
-  experiment_protocol: projection_v2_nested_f1
-  threshold: 0.5                     # the decision threshold of predict() and the Kaggle file
-  # Fixed 0.5 beat both learned policies in the calendar study (notebook 07).
-  threshold_policy: {mode: fixed}
-  # modes: fixed (use `threshold`) | recent_oof (F1-best threshold on the last `months` of
-  # out-of-fold rows) | oof (F1-best threshold on every out-of-fold row).
-  # Policies compared by `python -m classification.threshold_experiment` (nested: each outer
-  # fold learns its threshold from inner OOF rows only); the first is the reference.
-  threshold_policy_candidates:
-    fixed_0.5: {mode: fixed, threshold: 0.5}
-    recent_oof_18m: {mode: recent_oof, months: 18}
-    all_oof: {mode: oof}
+  # the customer's own past labels (`PastLabelFeatures`, nb11 4): past_labelled_purchases and
+  # past_return_rate, from training purchases whose 90-day window had closed before the row
+  # (date < row date - horizon_days). Fitted inside the pipeline on each fold's labels only
+  past_labels: {use: false, horizon_days: 90}
   # OUT-OF-FOLD explanations (classification/automated_explainability.py): SHAP and LIME of the
   # original outer-fold models, on their validation rows, development only. Written last, to
   # results/classification_<model>_<run>/explainability/; a failure only warns. Not the saved
@@ -647,6 +629,23 @@ classification:
     lime_background_samples: 512
     lime_num_samples: 1500
     random_state: 42
+
+  # Classifier comparisons and parameter search
+  # scaling-sensitive model used to compare encoder x scaler pairs (trees ignore scaling)
+  comparison_model: {type: logistic_regression, params: {max_iter: 2000}}
+  candidate_models:
+    - {type: dummy, params: {strategy: most_frequent}}
+    - {type: logistic_regression, params: {max_iter: 2000}}
+    - {type: decision_tree, params: {max_depth: 5, random_state: 42}}
+    - {type: random_forest, params: {n_estimators: 300, min_samples_leaf: 5, n_jobs: -1, random_state: 42}}
+  # modes: fixed (use `threshold`) | recent_oof (F1-best threshold on the last `months` of
+  # out-of-fold rows) | oof (F1-best threshold on every out-of-fold row).
+  # Policies compared by `python -m classification.threshold_experiment` (nested: each outer
+  # fold learns its threshold from inner OOF rows only); the first is the reference.
+  threshold_policy_candidates:
+    fixed_0.5: {mode: fixed, threshold: 0.5}
+    recent_oof_18m: {mode: recent_oof, months: 18}
+    all_oof: {mode: oof}
   calibration_splits: 3               # SVM: temporal OOF sigmoid calibration, same gap
   model_defaults:
     dummy: {strategy: most_frequent}
@@ -670,10 +669,6 @@ classification:
     lr: {type: logistic_regression, params: {}}
     svm: {type: svm, params: {}}
     et: {type: extra_trees, params: {}}
-  # the customer's own past labels (`PastLabelFeatures`, nb11 4): past_labelled_purchases and
-  # past_return_rate, from training purchases whose 90-day window had closed before the row
-  # (date < row date - horizon_days). Fitted inside the pipeline on each fold's labels only
-  past_labels: {use: false, horizon_days: 90}
   # Optuna tunes ranking by ROC-AUC; nested recent-OOF threshold selection maximises F1.
   tuning:
     enabled: true
@@ -748,18 +743,29 @@ classification:
         et__model__min_samples_leaf: {type: int, low: 1, high: 50, log: true}
         et__model__max_features: {type: categorical, choices: [sqrt, log2, 0.5, 1.0]}
 
+# 7. Regression
 regression:
   target: spend_next_90d
   # trained only on repeat purchasers with an observed spend (targets are never imputed)
   row_filter: "repeat_purchase_90d == 1 and spend_next_90d.notna()"
   metrics: [rmse, mae, r2]            # reported; options in regression/evaluate.py (SCORING)
   selection_metric: rmse
-  comparison_model: {type: ridge, params: {alpha: 1.0}}
-  candidate_models:
-    - {type: dummy, params: {strategy: mean}}
-    - {type: ridge, params: {alpha: 1.0}}
-    - {type: decision_tree, params: {max_depth: 5, random_state: 42}}
-    - {type: random_forest, params: {n_estimators: 300, min_samples_leaf: 5, n_jobs: -1, random_state: 42}}
+  # Notebook 08 compares the business rule, boosting and their equal-weight average.
+  # target_transform: none | log1p | log1p_smearing (Duan) -- errors are always in euros.
+  # rule_blend (optional): prediction = (1 - weight) x model + weight x rule (regression/model.py).
+  model:
+    type: hist_gradient_boosting
+    params:
+      max_iter: 300
+      learning_rate: 0.04
+      max_depth: 3
+      min_samples_leaf: 40
+      l2_regularization: 1.0
+      random_state: 42
+    target_transform: none
+    rule_blend:
+      weight: 0.5
+      expression: "purchase_count_365d * prior_mean_purchase_value / 4"
   # Use original amounts for the blend. The Ridge transform comparison is in notebook 05.
   preprocessing:
     encoder: target
@@ -777,22 +783,14 @@ regression:
       # Estimate annual spend from count and mean, with median fallback and row bounds.
       column_imputers:
         spend_365d: {strategy: formula, expression: "purchase_count_365d * prior_mean_purchase_value"}
-  # Notebook 08 compares the business rule, boosting and their equal-weight average.
-  # target_transform: none | log1p | log1p_smearing (Duan) -- errors are always in euros.
-  # rule_blend (optional): prediction = (1 - weight) x model + weight x rule (regression/model.py).
-  model:
-    type: hist_gradient_boosting
-    params:
-      max_iter: 300
-      learning_rate: 0.04
-      max_depth: 3
-      min_samples_leaf: 40
-      l2_regularization: 1.0
-      random_state: 42
-    target_transform: none
-    rule_blend:
-      weight: 0.5
-      expression: "purchase_count_365d * prior_mean_purchase_value / 4"
+
+  # Regressor comparisons and parameter search
+  comparison_model: {type: ridge, params: {alpha: 1.0}}
+  candidate_models:
+    - {type: dummy, params: {strategy: mean}}
+    - {type: ridge, params: {alpha: 1.0}}
+    - {type: decision_tree, params: {max_depth: 5, random_state: 42}}
+    - {type: random_forest, params: {n_estimators: 300, min_samples_leaf: 5, n_jobs: -1, random_state: 42}}
   tuning:
     enabled: false
     n_trials: 30
@@ -821,13 +819,7 @@ regression:
         model__subsample: {type: float, low: 0.5, high: 1.0}
         model__colsample_bytree: {type: float, low: 0.5, high: 1.0}
 
-# ---------------------------------------------------------------------------------------------
-# 7. FINAL CLASSIFIER EXPLANATIONS (src/explain.py, notebook 07 section 6): main.py explains the
-#    SAVED model, the one that predicts test.csv (development refit, or delivery refit with
-#    refit_on_all_rows), after it is saved, into results/explain_<run>/; a failure only warns.
-#    SHAP and LIME are in-sample (development rows); permutation importance uses fold models.
-#    The out-of-fold explanations of the fold models are `classification.explainability`.
-# ---------------------------------------------------------------------------------------------
+# 8. Saved classifier explanations
 explain:
   enabled: true
   n_rows: 1000              # development rows SHAP explains for the global plots
@@ -848,9 +840,7 @@ explain:
     recent_spend: [spend_30d, spend_90d, spend_180d, spend_365d]
     purchase_history_size: [prior_purchase_count, prior_total_spend, customer_tenure_days]
 
-# ---------------------------------------------------------------------------------------------
-# 8. OUTPUT (generated, git-ignored)
-# ---------------------------------------------------------------------------------------------
+# 9. Output files (generated locally)
 output:
   results_dir: results                  # one report per run: <task>_<model>_<run>.txt
   scoreboard: results/runs.csv          # one row per run, both tasks
