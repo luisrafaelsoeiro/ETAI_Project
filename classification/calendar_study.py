@@ -1,5 +1,5 @@
 """
-The 2 x 2 comparison that chose the final classifier (2026-12-12): model (logistic regression,
+The 2 x 2 comparison that chose the final classifier: model (logistic regression,
 oblique random forest) x calendar columns (without, with), development set only.
 
     python -m classification.calendar_study [--arms lr lr_calendar orf orf_calendar] [--seeds 42 1 2 3]

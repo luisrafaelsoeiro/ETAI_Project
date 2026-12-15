@@ -1,7 +1,7 @@
 """Fold-local purchase history and past labels. Query batches never become a history source.
 
-Both steps answer nb13's question -- "at the moment of this prediction, could we have known
-this?" -- with a date rule:
+Both steps answer one question with a date rule: "at the moment of this prediction, could we
+have known this?"
   - `CustomerHistoryFiller`: a customer's earlier PREDICTORS (never targets) from train.csv;
   - `PastLabelFeatures`: a customer's earlier LABELS, only once their 90-day window is over.
 """
@@ -53,12 +53,12 @@ class CustomerHistoryFiller(TransformerMixin, BaseEstimator):
     `diagnostics.customer_history.policy` decides how far the source reaches:
       - "frozen" (default): up to the last training date + `lookahead_days`. With
         `lookahead_days` = the CV gap, the gap (embargo) rows are history but not training
-        rows (nb13 §2: their labels are incomplete, their predictors are known), and every
+        rows (their labels are incomplete, their predictors are known), and every
         validation row sees the history known at the start of its block -- the situation of
         test.csv, whose rows may only use train.csv as context. 0 = stop at the last training date.
       - "growing": every train.csv purchase, so each row uses all of its own past, including
-        earlier validation / locked-test purchases (nb13 §4: a business that scores purchases
-        as they happen knows them). For test.csv both policies give the whole train.csv.
+        earlier validation / locked-test purchases (a business that scores purchases as they
+        happen knows them). For test.csv both policies give the whole train.csv.
     Every lookup still needs the same customer and a strictly earlier date, so no policy lets
     a row see its own future. Earlier unlabelled purchases / non-returners remain usable for
     regression: the reference file supplies predictors, never targets. Dates/IDs remain context
@@ -118,7 +118,7 @@ PAST_LABEL_FEATURES = ["past_labelled_purchases", "past_return_rate"]
 
 
 class PastLabelFeatures(TransformerMixin, BaseEstimator):
-    """The customer's own return history, from labels that were already known (nb13 §7-8).
+    """The customer's own return history, from labels that were already known.
 
     A purchase's label ("bought again within `horizon_days`?") is only known `horizon_days`
     after its date. `fit` stores the (customer, date, label) of the TRAINING rows; `transform`

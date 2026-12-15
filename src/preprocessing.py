@@ -210,7 +210,7 @@ class CountEncoder(BaseEstimator, TransformerMixin):
 # cross-fits during fit -- a training row is encoded with category means from the OTHER
 # internal folds, never its own label -- and with target_type="auto" it works for both the
 # binary (classification) and the continuous (regression) target.
-# Time audit (nb11 3): the internal folds only change how TRAINING rows are encoded; a
+# Time check (notebook 11): the internal folds only change how TRAINING rows are encoded; a
 # validation row is encoded from the training labels, never a validation label, so the
 # shuffle is not a time leak. "target_blocked" (contiguous time blocks on the date-ordered
 # development rows) was measured and is worse for both tasks: shuffled folds give training

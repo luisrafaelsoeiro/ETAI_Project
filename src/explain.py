@@ -1,5 +1,5 @@
 """
-Explaining the final classifier (notebook 14): permutation importance, SHAP and LIME.
+Explaining the final classifier (notebook 07, section 6): permutation importance, SHAP and LIME.
 
 `main.py` calls `explain_final_model` on the SAVED model (the one that predicts test.csv: the
 development refit, or the delivery refit with `refit_on_all_rows`) when `explain.enabled`,
@@ -11,7 +11,7 @@ after the model, predictions and report are saved, and writes every plot and tab
 The out-of-fold explanations of the original fold models are a separate system
 (`classification/automated_explainability.py`, `results/classification_<model>_<run>/explainability/`).
 
-Where each method looks (notebook 14, section 2):
+Where each method looks:
   - permutation importance and LIME call the whole pipeline, so they speak in the ORIGINAL
     columns (`input_columns`);
   - SHAP opens the model, so it sees the features AFTER preprocessing (`model_input`): one

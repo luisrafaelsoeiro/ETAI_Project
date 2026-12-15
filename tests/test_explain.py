@@ -1,4 +1,4 @@
-"""src/explain.py (notebook 14) on a small synthetic pipeline shaped like the project's:
+"""src/explain.py on a small synthetic pipeline shaped like the project's:
 history step -> ColumnTransformer (numeric, target-encoded categorical, missingness
 indicator, flags) -> logistic regression, inside ThresholdClassifier. Run from the project root."""
 import os

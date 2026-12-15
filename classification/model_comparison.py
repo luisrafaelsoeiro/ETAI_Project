@@ -56,7 +56,7 @@ SIMPLICITY = ['logistic_regression', 'oblique_tree', 'svm', 'random_forest', 'ex
 DEFAULT_OUT = Path('docs/experiments/model_comparison_20261212')
 
 
-# The 7 purchase-date parts adopted with the final model on 2026-12-12 (classification.calendar_study).
+# The 7 purchase-date parts adopted with the final model (classification.calendar_study).
 # This comparison ran before that decision, so by default it removes them again (--with-calendar keeps them).
 CALENDAR = ['purchase_month', 'purchase_weekday', 'purchase_quarter', 'purchase_month_sin',
             'purchase_month_cos', 'purchase_month_end', 'purchase_holiday_season']

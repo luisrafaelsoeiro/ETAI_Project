@@ -187,7 +187,7 @@ def main():
     pd.DataFrame([row]).to_csv(out/'locked_test_metrics.csv', index=False)
     final_comparison(comparison, metrics, threshold, counts[1], selected).to_csv(out/'final_comparison.csv', index=False)
     print(pd.DataFrame([row]).to_string(index=False), flush=True)
-    # Preserve the frozen config byte-for-byte, including both false holdout flags.
+    # Copy the frozen config unchanged.
     copy2(frozen_path, out/'config_classification_final.yaml')
     manifest = {'source_run':run.name,'model':selected,'frozen_params':params,'threshold':threshold,
                 'development_n':counts[0],'locked_test_n':counts[1],
@@ -195,7 +195,7 @@ def main():
     (out/'manifest.json').write_text(json.dumps(manifest,indent=2),encoding='utf-8')
     report = '# Classification — historical holdout\n\n' + (
         f'Source: `{run.name}`. {selected}, parameters {params!r}, threshold={threshold!r}. '
-        'No further tuning or model selection. The historical workflow previously inspected this holdout; it is not an untouched independent test.\n\n'
+        'No further tuning or model selection. We had already looked at this holdout earlier, so it is not an untouched test.\n\n'
         '| Evaluation | F1 | Precision | Recall | ROC-AUC | Brier | Always-returns F1 |\n|---|---:|---:|---:|---:|---:|---:|\n')
     for title, m in [('Development (nested mean)',comparison.loc[selected]),('Locked test (frozen model)',metrics)]:
         report += '| '+title+' | '+' | '.join(f'{m[k]:.4f}' for k in ['f1','precision','recall','roc_auc','brier','floor'])+' |\n'

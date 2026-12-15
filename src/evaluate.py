@@ -79,7 +79,7 @@ def recent_window_start(dates: pd.Series, months: int) -> pd.Timestamp:
 def walk_forward_folds(dates: pd.Series, window_start, retrain_months: int, gap_days: int = 0,
                        window_end=None):
     """
-    Walk-forward validation (nb13 §3): the window [window_start, window_end] is cut into
+    Walk-forward validation: the window [window_start, window_end] is cut into
     consecutive blocks of `retrain_months` calendar months, and each block is predicted by a
     model trained on EVERY row dated before (block start - `gap_days`). One block = one
     retraining: "retrain every n months, then use the model unchanged until the next one".

@@ -119,7 +119,7 @@ def run_task(config: dict, task: str, run: str) -> pd.DataFrame:
     floor_scores = cross_validate_pipeline(build_pipeline(prep_cfg, package.model.build_model(dummy_cfg)),
                                            X_dev, y_dev, folds, {metric: scoring[metric]})
     initial_threshold = task_cfg.get("threshold", 0.5) if task == "classification" else None
-    # Retain exact original estimators only when needed; never reconstruct for XAI.
+    # Keep the fitted fold models only when the explanations need them.
     retain_default = explain and (model_cfg["type"] == "dummy" or (
         not task_cfg.get("tuning", {}).get("enabled", False) and
         task_cfg.get("threshold_policy", {}).get("mode", "fixed") == "fixed"))
@@ -341,7 +341,7 @@ def run_task(config: dict, task: str, run: str) -> pd.DataFrame:
     explain_dir = Path(results_dir) / f"explain_{run}"
     oof_dir = run_dir / "explainability"
     if final_explanations:
-        # The saved model (notebook 14). Each method that fails is listed in the report.
+        # The saved model (notebook 07, section 6). Each method that fails is listed in the report.
         try:
             from src.explain import explain_final_model
             explained += explain_final_model(final_model, X_dev, y_dev, folds,

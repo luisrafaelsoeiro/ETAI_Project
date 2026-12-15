@@ -266,7 +266,7 @@ def comparison_table(results, reference='logistic_regression'):
 
 
 def select_one_se(table, simplicity_order):
-    """Historical rule of the notebook-07 run of 2026-12-07 (one naive SE = std/sqrt(k));
+    """Rule of our first notebook-07 version (one naive SE = std/sqrt(k));
     kept so that recorded run can be reproduced. `select_model` (strict rule of 9-11 December)
     corrects the variance for overlapping folds; see docs/evaluation_corrections.md §9."""
     best = table.f1.idxmax(); cutoff = table.loc[best,'f1']-table.loc[best,'f1_se']

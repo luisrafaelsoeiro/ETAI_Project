@@ -1,5 +1,5 @@
 """
-Feature ablation for classification (12 December 2026), development set only.
+Feature ablation for classification, development set only.
 
     python -m classification.feature_ablation [<variant> ...]    # default: every variant
     python -m classification.feature_ablation --summarize

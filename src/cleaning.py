@@ -139,7 +139,7 @@ _DATE_PARTS = {
 
 def add_date_features(df: pd.DataFrame, date_column: str, parts: list) -> pd.DataFrame:
     """`purchase_month`, `purchase_weekday`, ... -- the date itself, so known at the moment of
-    the purchase (nb13 §7 calendar ideas)."""
+    the purchase."""
     out = df.copy()
     for part in parts:
         out[f"purchase_{part}"] = _DATE_PARTS[part](out[date_column])

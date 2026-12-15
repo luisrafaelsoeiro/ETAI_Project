@@ -74,13 +74,13 @@ python predict.py results/one_purchase.csv results/one_prediction.csv --single
 - Five expanding temporal folds leave 90 days between training and validation. Imputers and encoders learn inside each fold. Customer history stays fixed across each prediction batch.
 - We tune classification hyperparameters on inner ROC-AUC and compare decisions on outer F1. For spend, RMSE gives larger errors more weight. MAE and R² complement it.
 - We weigh mean performance, consistency, practical gain, uncertainty and complexity. The corrected paired test supports the decision. For cleaning, we also check mathematical constraints and reconstruction of hidden values.
-- The historical holdout has already been examined. Some feature screens used the full development sample and the calendar comparison followed earlier results. Read small improvements with caution.
+- Limitations: we had already looked at the historical holdout before the final choice, some feature checks used the whole development set, and we tried the calendar features after seeing earlier results. Small differences should be read with care.
 
 [Full methods](docs/methods.md) · [Decision table and experiment records](docs/README.md) · [Explanations and business scenarios](docs/interpretation.md)
 
 ## Notebooks
 
-For a short review, start with **07** and **08**. Use **00–06** to trace the decisions. Earlier experiments retain their own configurations and metrics. Run cells from top to bottom with the project environment selected as the kernel.
+For a short review, start with **07** and **08**. Use **00–06** to trace the decisions. Run cells from top to bottom with the project environment selected as the kernel.
 
 | Notebook | Question |
 |---|---|

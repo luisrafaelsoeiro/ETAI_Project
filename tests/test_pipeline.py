@@ -1211,7 +1211,7 @@ def test_active_windows_counts_disjoint_periods_and_preserves_missingness():
 
 
 def test_active_windows_is_used_by_classification_only():
-    # Decision 2026-12-10 (branch integration): classification keeps active_windows (nb06 13); the
+    # Classification keeps active_windows (nb06 13); the
     # regression keeps the purchase-time recipe its HGB + rule blend was validated on, without it.
     prepared = task_data("classification")
     assert prepared["preprocessing_config"]["numeric_features"].count("active_windows") == 1

@@ -139,7 +139,7 @@ The [project guide](../README.md#notebooks) links the current notebooks. Older r
 | `05_pipeline_and_models` | preprocessing recipe, encoder × scaler comparison, first model comparison |
 | `06_feature_engineering_selection` | redundancy, relevance, permutation importance, engineered features, feature selection |
 | `07_classification_modelling` | the final classifier (oblique RF + calendar, threshold 0.5): how it was chosen (saved comparison, re-runnable by code), its final fit, OOF calibration, segments, threshold sweep, campaign and gains, SHAP/LIME. See [model selection](#model-selection-on-12-december) for the calendar comparison. |
-| `08_regression_modelling` | conditional spend: model comparison, business-rule blend, tuning, residuals and spend drivers ([review](../docs/regression_notebook_review.md)) |
+| `08_regression_modelling` | conditional spend: model comparison, business-rule blend, tuning, residuals and spend drivers |
 | `09_missing_values_and_deployment` | imputers as a setting (median … missForest, categorical helpers, multiple imputation), hidden-value test, saving the model and `predict.py` |
 | `10_dashboard_export` | cleaned purchases and customers for the dashboard |
 | `11_time_dependent_checks` | F1 walk-forward, threshold stability, historical logistic regression results; the earlier audit is outside this repository |
