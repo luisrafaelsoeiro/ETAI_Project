@@ -4,7 +4,7 @@ For each purchase at **Everything & Then Some, Ltd.**, we estimate whether the c
 
 **Team:** David Carrilho (20231693) · Diogo Padilha (20260620) · Luís Soeiro (20211536) · Maria Inês Santos (20231630)
 
-[Run the pipeline](#quick-start) · [Results](#results) · [Notebooks](#notebooks) · [Dashboard](dashboard/ETAI_dashboard.pbix) · [Decision guide](docs/README.md) · [Technical reference](docs/running.md)
+[Run the pipeline](#quick-start) · [Results](#results) · [Notebooks](#notebooks) · [Decision guide](docs/README.md) · [Technical reference](docs/running.md)
 
 ## Results
 
