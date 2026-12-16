@@ -269,7 +269,8 @@ def main():
             "grid": GRID, "weights": WEIGHTS, "candidates_per_fold": n_candidates, "inner_splits": INNER_SPLITS, "gap_days": gap,
             "tie_tolerance_eur": TIE_EUR, "tie_break_order": SIMPLICITY,
             "fixed_params": fixed, "current_params": current_params,
-            "config_sha256": hashlib.sha256((ROOT / "config.yaml").read_bytes()).hexdigest(),
+            # line endings normalised, so Windows (CRLF) and macOS/Linux (LF) checkouts give the same hash
+            "config_sha256": hashlib.sha256((ROOT / "config.yaml").read_bytes().replace(b"\r\n", b"\n")).hexdigest(),
             "runtime_seconds": round(time.time() - started, 1),
             "scope": "development set only; historical holdout and test.csv not scored"}
     (out / "run_info.json").write_text(json.dumps(info, indent=2), encoding="utf-8")

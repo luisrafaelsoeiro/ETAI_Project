@@ -103,7 +103,7 @@
     "learning_rate": 0.04,
     "l2_regularization": 1.0
   },
-  "config_sha256": "7858c95041edbe2cae9ae6955d96a980ee2cb473bb6d8ed355f7228113be0a18",
+  "config_sha256": "6c0d999da44e94a008cfe0d27cc7bef14fa8060d4aef7c404e4ffdb15ed456c0",
   "runtime_seconds": 128.9,
   "scope": "development set only; historical holdout and test.csv not scored"
 }
