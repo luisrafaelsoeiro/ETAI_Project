@@ -22,7 +22,7 @@ depth2 is in the grid and matches its reference scores
           4        2.0     450.0              40.0           0.05                5.0    0.35     1906.72                1               0.14             1923.76            1922.65                    -17.04                   -15.93           126          106         729
           5        2.0     450.0              80.0           0.05                1.0    0.50     1891.59                1               0.45             1905.42            1902.36                    -13.83                   -10.77            89           56         729
          train_rmse  validation_rmse  rmse_gap  train_mae  validation_mae  mae_gap  train_r2  validation_r2  r2_gap  validation_rmse_std
-variant                                                                                                                                 
+variant
 nested     1497.152         1934.982   437.830    940.031        1237.213  297.182     0.388          0.340   0.048              204.496
 current    1385.819         1890.635   504.816    869.385        1211.146  341.761     0.485          0.367   0.117              177.644
 depth2     1477.135         1886.501   409.366    924.410        1206.046  281.635     0.416          0.371   0.044              178.641

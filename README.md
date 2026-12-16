@@ -21,7 +21,9 @@ For each purchase at **Everything & Then Some, Ltd.**, we estimate whether the c
 
 **Where forecasts are less reliable.** [Across validation periods](notebooks/08_regression_modelling.ipynb#history-errors), the blend reduced MAE from €1,117 to €930 on 77 first purchases followed by a return with observed spend. R² was still negative (−0.077). Among purchases with at least three prior purchases and usable history, MAE was €1,512 when past purchase values had a standard deviation at least as large as their mean, compared with €1,123 otherwise.
 
-**Kaggle.** Our final submission scored **0.80407 public F1** (threshold 0.50, 700 predicted returns). The current pipeline produces exactly this file: the [gap limits](docs/experiments/gap_bounds_20261213/README.md) we added afterwards change none of the 986 test purchases. The public leaderboard covers 70% of the test set. We selected the model and threshold on development data.
+**Campaign scenario.** At €50 per contact and assuming 10% of contacted non-returners would come back, targeting purchases with a return probability below 0.50 yielded a [simulated net gain](docs/interpretation.md#campaign-decisions-and-expected-spend) of €10,159 per 1,000 purchase occasions, compared with €7,307 for the recency rule. A controlled trial would be needed to measure the actual effect.
+
+**Kaggle.** `ATI_Group_07_Version09.csv` scored **0.80407 public F1** on 70% of the test set. The pipeline reproduces the file exactly after the [gap limits](docs/experiments/gap_bounds_20261213/README.md) update (700 predicted returns in 986 purchases). We selected the model and threshold (0.50) on development data.
 
 ## Quick start
 
