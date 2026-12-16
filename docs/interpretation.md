@@ -2,14 +2,14 @@
 
 [Project home](../README.md) · [Decision guide](README.md) · [Methods](methods.md) · [Commands](running.md) · [Interpretation](interpretation.md)
 
-Start with [classification](../notebooks/07_classification_modelling.ipynb) for return probabilities and campaign targeting, then [regression](../notebooks/08_regression_modelling.ipynb) for spend errors and individual examples. The explanations below were computed before we added the gap limits. The campaign figures depend on assumptions about how customers respond.
+Start with [classification](../notebooks/07_classification_modelling.ipynb) for return probabilities and campaign targeting, then [regression](../notebooks/08_regression_modelling.ipynb) for spend errors and individual examples. The classifier explanations below were computed before we added the gap limits. The campaign figures depend on assumptions about how customers respond.
 
 ## Campaign decisions and expected spend
 
 The two scores answer different questions, so they support different decisions.
 
 - **Who to contact for retention: a low probability of returning.** Ordering the 4,186 development out-of-fold purchase occasions (oblique random forest + calendar, seed 42) from the lowest to the highest probability, **the lowest 20 % hold 34.1 % of the occasions that were not followed by a purchase within 90 days: 1.70 times a random list of the same size** ([notebook 07](../notebooks/07_classification_modelling.ipynb) §5). The explanations above say what drives a low probability: few purchases and little spend in the recent windows.
-- **Whom to prioritise: the expected spend.** `predict.py` writes `expected_spend_eur` = P(return) × predicted spend if the customer returns, combining both models. Its largest drivers in the spend model are the customer's own spending level (the business-rule term and last-year spend), then the purchase month and the number of earlier purchases (SHAP in euros, [notebook 08](../notebooks/08_regression_modelling.ipynb) §4).
+- **Whom to prioritise: the expected spend.** `predict.py` writes `expected_spend_eur` = P(return) × predicted spend if the customer returns, combining both models. Its largest drivers in the spend model are the customer's own spending level (the business-rule term and last-year spend), then the number of earlier purchases and the purchase month (SHAP in euros, [notebook 08](../notebooks/08_regression_modelling.ipynb) §4).
 - **Is a campaign worth it? A retrospective scenario.** Notebook 07 §5 turns the classifier into money with three assumptions: a returning customer is worth about **€1,058** (mean 90-day spend of returners × gross margin 0.576), each contact costs **€50**, and **10 %** of the contacted customers who would not have returned come back because of the contact. The last two are assumptions, not measurements.
 
 | Contact policy (development OOF, per 1,000 purchase occasions) | Share contacted | Estimated net gain |
@@ -29,7 +29,7 @@ The model policy contacts 1,711 occasions, 1,210 of them not followed by a retur
 - **Permutation importance** (drop in F1 when one original column is shuffled in the validation rows of each temporal fold; the pipeline is refit on each fold's training rows): single columns matter little and their fold-to-fold spread is larger than their mean, because the forest finds the same information in correlated columns. Shuffled together, **the recent purchase counts cost −0.022 F1 and the recent spend −0.012**, the largest effects; the purchase-history size costs −0.003. The calendar columns are each small (weekday −0.002, month sine −0.002).
 - **SHAP** (probability units, 1,000 rows, 100 background rows; additivity error 2e-15): **top 3 by mean |SHAP|: `purchase_count_365d`, `spend_90d`, `line_discount_total`.**
 - The message is the same as with the earlier logistic regression: **a customer who bought often and recently is likely to buy again**; the calendar adds a smaller seasonal effect.
-- **Spend model** ([notebook 08](../notebooks/08_regression_modelling.ipynb) §4): exact SHAP in euros on the 443 purchases of the last fold. The largest terms are the blended business rule (mean |SHAP| €886), last-year spend (€371), the purchase month (€109) and the number of earlier purchases (€100): how much a customer spent before predicts how much they will spend.
+- **Spend model** ([notebook 08](../notebooks/08_regression_modelling.ipynb) §4): exact SHAP in euros for the delivered depth-2 blend on the 443 purchases of the last fold. The largest terms are the blended business rule (mean |SHAP| €886), last-year spend (€368), the number of earlier purchases (€113) and the purchase month (€96): how much a customer spent before predicts how much they will spend.
 
 Two purchases, in plain words (SHAP starts from the average probability, 0.57; LIME checks it with a local linear model):
 
@@ -44,6 +44,7 @@ The brief asks whether `random_noise` is useful. Its correlations with the targe
 |---|---:|---:|---|---:|
 | Classification F1 (ORF + calendar, 0.5, 4 seeds) | 0.7528 | 0.7521 | 3/5, p = 0.68 | 29 (seed 42) |
 | Classification ROC-AUC | 0.7881 | 0.7874 | 2/5, p = 0.64 | 29 (seed 42) |
-| Spend RMSE (€, HGB + business rule) | 1,890.63 | 1,892.22 | 2/5, p = 0.66 | 36 |
+| Spend RMSE (€, HGB depth 2 + business rule, delivered) | 1,886.50 | 1,889.24 | 1/5, p = 0.47 | 28 |
+| Spend RMSE (€, HGB depth 3 + business rule, earlier) | 1,890.63 | 1,892.22 | 2/5, p = 0.66 | 36 |
 
 It stays dropped (`data.drop_columns`).

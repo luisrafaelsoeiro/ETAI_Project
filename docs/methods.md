@@ -54,12 +54,13 @@ The study entry points are `classification.model_comparison`, `classification.fe
 
 ## Spend model selection
 
-1. **Initial choice.** On the five development folds, the business rule beat every standalone model on RMSE (€1,953.46). A 50/50 average of squared-error boosting (depth 3) and the rule reached €1,890.67 and won four folds ([challengers](experiments/regression_20261209/challenger_summary.csv)). These December studies ran before the gap limits; the current pipeline gives €1,890.63.
+1. **Initial choice.** On the five development folds, the business rule beat every standalone model on RMSE (€1,953.46). A 50/50 average of squared-error boosting (depth 3) and the rule reached €1,890.67 and won four folds ([challengers](experiments/regression_20261209/challenger_summary.csv)). These December studies ran before the gap limits; the same depth-3 blend gives €1,890.63 with the current pipeline.
 2. **Rule weight.** The archived nested Optuna check chose 0.65 in all five folds, but its ten trials drew only the weights 0, 0.2, 0.65 and 1, so 0.5 was never compared. An exhaustive check of all seven weights on the current pipeline favoured 0.5 in four of the five outer training sets.
-3. **Regularisation.** The blend's R² gap (0.117) led us to test a rule weight of 0.65 (gap 0.030, RMSE €1,891.46) and depth 2 (gap 0.044, RMSE €1,886.50, two of five folds, corrected p = 0.75).
-4. **Nested grid search.** 729 combinations of depth, iterations, leaf size, learning rate, L2 and rule weight, selected by inner RMSE with three inner splits (2 valid in the first fold) and a 90-day gap. The selection scored €1,934.98 and lost all five folds to the delivered blend ([records](experiments/nested_grid/README.md)).
+3. **Regularisation.** The blend's R² gap (0.117) led us to test a rule weight of 0.65 (gap 0.030, RMSE €1,891.46) and depth 2 (gap 0.044, RMSE €1,886.50, MAE €1,206.05, two of five folds, corrected p = 0.75).
+4. **Nested grid search.** 729 combinations of depth, iterations, leaf size, learning rate, L2 and rule weight, selected by inner RMSE with three inner splits (2 valid in the first fold) and a 90-day gap. The selection scored €1,934.98 and lost all five folds to the depth-3 blend ([records](experiments/nested_grid/README.md)).
+5. **Final choice: depth 2.** Against depth 3, depth 2 had slightly better mean RMSE, MAE and validation R², a smaller R² gap in every fold and, inside the nested search, a lower inner RMSE in all five outer folds. It won only two of the five outer folds, most of its mean gain came from the first fold, which has the fewest training rows, and the corrected p-value was 0.75. We chose it for simplicity and the smaller gap, not as a better forecaster.
 
-Steps 3 and 4 were motivated by results on the same folds, so they are exploratory. As in classification, we would adopt a change only if it is better on average with corrected p < 0.05. We kept the delivered blend. The historical holdout was not used to choose among these options.
+Steps 3 to 5 were motivated by results on the same folds, so they are exploratory and the advantage of depth 2 is likely optimistic. Depth 2 does not meet the stricter rule we had stated for these checks (better on average with corrected p < 0.05); we chose it under the general decision rule above. The historical holdout was not used to choose among these options, and depth 2 was not scored on it ([notebook 08](../notebooks/08_regression_modelling.ipynb#decision)).
 
 ## Public Kaggle score
 
