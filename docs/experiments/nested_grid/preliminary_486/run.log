@@ -1,0 +1,34 @@
+486 candidates per outer fold
+outer 1 inner 1: 141 fit / 96 check rows, 15s
+outer 1 inner 2: 239 fit / 95 check rows, 21s
+outer 2 inner 1: 165 fit / 204 check rows, 26s
+outer 2 inner 2: 353 fit / 204 check rows, 31s
+outer 2 inner 3: 466 fit / 204 check rows, 37s
+outer 3 inner 1: 248 fit / 307 check rows, 42s
+outer 3 inner 2: 466 fit / 307 check rows, 49s
+outer 3 inner 3: 865 fit / 306 check rows, 59s
+outer 4 inner 1: 357 fit / 419 check rows, 66s
+outer 4 inner 2: 750 fit / 419 check rows, 76s
+outer 4 inner 3: 1207 fit / 418 check rows, 84s
+outer 5 inner 1: 447 fit / 524 check rows, 90s
+outer 5 inner 2: 977 fit / 524 check rows, 98s
+outer 5 inner 3: 1461 fit / 524 check rows, 106s
+ outer_fold  max_depth  max_iter  min_samples_leaf  learning_rate  l2_regularization  weight  inner_rmse  tied_candidates  runner_up_gap_eur  inner_rmse_current  inner_rmse_depth2  winner_minus_current_eur  winner_minus_depth2_eur  current_rank  depth2_rank  candidates
+          1        1.0     150.0              40.0           0.03               10.0    0.35     1469.57                1               0.88             1546.49            1545.24                    -76.92                   -75.67           351          349         486
+          2        1.0     150.0              20.0           0.05                1.0    0.35     1769.49                1               0.32             1795.09            1789.81                    -25.60                   -20.32           196          115         486
+          3        1.0     300.0              20.0           0.05               10.0    0.35     1728.61                2               0.00             1758.21            1756.36                    -29.60                   -27.75           174          162         486
+          4        2.0     450.0              40.0           0.05                5.0    0.35     1906.72                1               0.14             1923.76            1922.65                    -17.04                   -15.93            82           68         486
+          5        2.0     450.0              80.0           0.05                1.0    0.50     1891.59                1               0.45             1905.42            1902.36                    -13.83                   -10.77            59           35         486
+         train_rmse  validation_rmse  rmse_gap  train_mae  validation_mae  mae_gap  train_r2  validation_r2  r2_gap  validation_rmse_std
+variant                                                                                                                                 
+nested     1492.189         1933.572   441.383    936.518        1235.992  299.474     0.392          0.341   0.052              203.850
+current    1385.819         1890.635   504.816    869.385        1211.146  341.761     0.485          0.367   0.117              177.644
+depth2     1477.135         1886.501   409.366    924.410        1206.046  281.635     0.416          0.371   0.044              178.641
+rule       1804.462         1953.459   148.997   1121.210        1278.253  157.044     0.125          0.319  -0.194              134.224
+variant reference  mean_rmse_difference  folds_lower_rmse  mean_mae_difference  folds_lower_mae  corrected_p
+ nested   current                42.937                 0               24.846                0        0.248
+ nested    depth2                47.071                 0               29.947                0        0.189
+ depth2   current                -4.134                 2               -5.100                3        0.751
+ nested      rule               -19.887                 4              -42.261                4        0.886
+current      rule               -62.825                 4              -67.107                4        0.566
+ depth2      rule               -66.958                 4              -72.207                4        0.552

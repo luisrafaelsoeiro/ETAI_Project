@@ -1,0 +1,109 @@
+{
+  "commit": "dd52ae806bc3280f982d7cbb12033e50498eed11",
+  "python": "3.12.14",
+  "sklearn": "1.7.2",
+  "dev_rows": 2659,
+  "outer_folds": [
+    [
+      383,
+      443
+    ],
+    [
+      817,
+      443
+    ],
+    [
+      1227,
+      443
+    ],
+    [
+      1675,
+      443
+    ],
+    [
+      2096,
+      443
+    ]
+  ],
+  "inner_splits_used": {
+    "1": 2,
+    "2": 3,
+    "3": 3,
+    "4": 3,
+    "5": 3
+  },
+  "grid": {
+    "max_depth": [
+      1,
+      2,
+      3
+    ],
+    "max_iter": [
+      150,
+      300,
+      450
+    ],
+    "min_samples_leaf": [
+      20,
+      40,
+      80
+    ],
+    "learning_rate": [
+      0.03,
+      0.05
+    ],
+    "l2_regularization": [
+      1.0,
+      5.0,
+      10.0
+    ]
+  },
+  "weights": [
+    0.35,
+    0.5,
+    0.65
+  ],
+  "candidates_per_fold": 486,
+  "inner_splits": 3,
+  "gap_days": 90,
+  "tie_tolerance_eur": 0.005,
+  "tie_break_order": [
+    [
+      "max_depth",
+      true
+    ],
+    [
+      "max_iter",
+      true
+    ],
+    [
+      "min_samples_leaf",
+      false
+    ],
+    [
+      "l2_regularization",
+      false
+    ],
+    [
+      "learning_rate",
+      true
+    ],
+    [
+      "weight",
+      false
+    ]
+  ],
+  "fixed_params": {
+    "random_state": 42
+  },
+  "current_params": {
+    "max_depth": 3,
+    "max_iter": 300,
+    "min_samples_leaf": 40,
+    "learning_rate": 0.04,
+    "l2_regularization": 1.0
+  },
+  "config_sha256": "7858c95041edbe2cae9ae6955d96a980ee2cb473bb6d8ed355f7228113be0a18",
+  "runtime_seconds": 128.9,
+  "scope": "development set only; historical holdout and test.csv not scored"
+}

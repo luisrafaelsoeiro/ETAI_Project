@@ -1,0 +1,30 @@
+shared candidates: 2430, max inner RMSE difference: 0.00e+00
+                 486                                                                                   729                                                                                  change
+           max_depth max_iter min_samples_leaf learning_rate l2_regularization weight inner_rmse max_depth max_iter min_samples_leaf learning_rate l2_regularization weight inner_rmse same_winner
+outer_fold                                                                                                                                                                                        
+1                1.0    150.0             40.0          0.03              10.0   0.35    1469.57       1.0    150.0             40.0          0.03              10.0   0.35    1469.57        True
+2                1.0    150.0             20.0          0.05               1.0   0.35    1769.49       1.0    150.0             20.0          0.04               1.0   0.35    1769.47       False
+3                1.0    300.0             20.0          0.05              10.0   0.35    1728.61       1.0    300.0             20.0          0.04               5.0   0.35    1728.42       False
+4                2.0    450.0             40.0          0.05               5.0   0.35    1906.72       2.0    450.0             40.0          0.05               5.0   0.35    1906.72        True
+5                2.0    450.0             80.0          0.05               1.0   0.50    1891.59       2.0    450.0             80.0          0.05               1.0   0.50    1891.59        True
+            inner_rmse  inner_rmse_current  inner_rmse_depth2  winner_minus_current_eur  winner_minus_depth2_eur  current_rank  depth2_rank  candidates
+outer_fold                                                                                                                                             
+1              1469.57             1546.49            1545.24                    -76.92                   -75.67           521          516         729
+2              1769.47             1795.09            1789.81                    -25.63                   -20.35           295          173         729
+3              1728.42             1758.21            1756.36                    -29.79                   -27.94           260          238         729
+4              1906.72             1923.76            1922.65                    -17.04                   -15.93           126          106         729
+5              1891.59             1905.42            1902.36                    -13.83                   -10.77            89           56         729
+variant     current   depth2  nested_486  nested_729     rule
+outer_fold                                                   
+1           1956.92  1927.79     1985.41     1985.41  2017.23
+2           1921.21  1926.30     1938.72     1938.99  2026.75
+3           1958.00  1959.17     2008.54     2015.31  2081.57
+4           2035.32  2041.20     2140.71     2140.71  1895.22
+5           1581.72  1578.04     1594.49     1594.49  1746.52
+            train_rmse  validation_rmse  rmse_gap  train_mae  validation_mae  mae_gap  train_r2  validation_r2  r2_gap  folds_lower_rmse_than_current  folds_lower_rmse_than_depth2  folds_lower_rmse_than_rule
+variant                                                                                                                                                                                                        
+nested_486    1492.189         1933.572   441.383    936.518        1235.992  299.474     0.392          0.341   0.052                              0                             0                           4
+nested_729    1497.152         1934.982   437.830    940.031        1237.213  297.182     0.388          0.340   0.048                              0                             0                           4
+current       1385.819         1890.635   504.816    869.385        1211.146  341.761     0.485          0.367   0.117                              0                             3                           4
+depth2        1477.135         1886.501   409.366    924.410        1206.046  281.635     0.416          0.371   0.044                              2                             0                           4
+rule          1804.462         1953.459   148.997   1121.210        1278.253  157.044     0.125          0.319  -0.194                              1                             1                           0
