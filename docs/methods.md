@@ -52,6 +52,15 @@ The details of each step are in notebooks [01](../notebooks/01_data_cleaning.ipy
 
 The study entry points are `classification.model_comparison`, `classification.feature_ablation` and `classification.calendar_study` (run with `python -m`). [Notebook 07](../notebooks/07_classification_modelling.ipynb) describes these studies and the options for repeating them. We had already looked at the historical holdout with the first model, so we did not use it to choose models.
 
+## Spend model selection
+
+1. **Initial choice.** On the five development folds, the business rule beat every standalone model on RMSE (€1,953.46). A 50/50 average of squared-error boosting (depth 3) and the rule reached €1,890.67 and won four folds ([challengers](experiments/regression_20261209/challenger_summary.csv)). These December studies ran before the gap limits; the current pipeline gives €1,890.63.
+2. **Rule weight.** The archived nested Optuna check chose 0.65 in all five folds, but its ten trials drew only the weights 0, 0.2, 0.65 and 1, so 0.5 was never compared. An exhaustive check of all seven weights on the current pipeline favoured 0.5 in four of the five outer training sets.
+3. **Regularisation.** The blend's R² gap (0.117) led us to test a rule weight of 0.65 (gap 0.030, RMSE €1,891.46) and depth 2 (gap 0.044, RMSE €1,886.50, two of five folds, corrected p = 0.75).
+4. **Nested grid search.** 729 combinations of depth, iterations, leaf size, learning rate, L2 and rule weight, selected by inner RMSE with three inner splits (2 valid in the first fold) and a 90-day gap. The selection scored €1,934.98 and lost all five folds to the delivered blend ([records](experiments/nested_grid/README.md)).
+
+Steps 3 and 4 were motivated by results on the same folds, so they are exploratory. As in classification, we would adopt a change only if it is better on average with corrected p < 0.05. We kept the delivered blend. The historical holdout was not used to choose among these options.
+
 ## Public Kaggle score
 
 The version with threshold 0.50 predicted 700 returns among 986 rows and scored 0.80407 public F1. The exploratory 0.45 version predicted 762 returns and scored 0.78468. The gap limits we added later change none of the 986 test purchases, so the current pipeline still produces the 0.50 file. The public portion covers 70% of the competition test set. The team chose the threshold on development data.

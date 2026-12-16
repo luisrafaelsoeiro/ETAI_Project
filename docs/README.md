@@ -19,7 +19,7 @@ The **final configuration** is [config.yaml](../config.yaml). Rejected alternati
 | Calendar and history | Use seven calendar terms and `active_windows` for classification. Use month and weekday for regression. The reference models disagreed on adding `active_windows` for spend. | [Feature decisions](../notebooks/06_feature_engineering_selection.ipynb), [ablation](experiments/feature_ablation_20261212/README.md) |
 | Random noise | Exclude it. Adding it moved F1 from 0.7528 to 0.7521 and RMSE from €1,890.63 to €1,892.22. | [Negative control with 50 noise columns](experiments/random_noise_20261213/README.md) |
 | Classifier | The calendar forest had the highest mean in the exploratory comparison. Learned thresholds reduced its F1. Use 0.50 and seed 42. | [Nine candidates and calendar check](methods.md#model-selection), [seed results](experiments/model_comparison_20261212/calendar_study/by_seed.csv) |
-| Spend | Average boosting with the business rule. The blend won four development folds on RMSE. The rule had lower historical holdout RMSE. | [Challengers](experiments/regression_20261209/challenger_summary.csv), [holdout](experiments/regression_20261209/historical_holdout.json) |
+| Spend | Average boosting with the business rule. The blend won four development folds on RMSE. The rule had lower historical holdout RMSE. A higher rule weight, depth 2 and a nested grid search did not beat it convincingly. | [Challengers](experiments/regression_20261209/challenger_summary.csv), [holdout](experiments/regression_20261209/historical_holdout.json), [nested grid search](experiments/nested_grid/README.md) |
 
 ## Which numbers belong together?
 
@@ -35,6 +35,6 @@ The [paired fold records](experiments/gap_bounds_20261213/fold_scores.csv) isola
 
 ## Other experiments
 
-- **Alternatives.** [Amount recovery and purchase patterns](experiments/history_recovery/README.md), [seasonal spend](experiments/conditional_spend/README.md), [threshold policies](experiments/threshold_policies/README.md) and [earlier classifier in Git history](https://github.com/luisrafaelsoeiro/ETAI_Project/blob/2c3685aa7bfa85ab4250c6079df4e942454ce2a4/docs/experiments/07_classification_modelling_20261207.ipynb).
+- **Alternatives.** [Amount recovery and purchase patterns](experiments/history_recovery/README.md), [seasonal spend](experiments/conditional_spend/README.md), [nested grid search for the spend blend](experiments/nested_grid/README.md), [threshold policies](experiments/threshold_policies/README.md) and [earlier classifier in Git history](https://github.com/luisrafaelsoeiro/ETAI_Project/blob/2c3685aa7bfa85ab4250c6079df4e942454ce2a4/docs/experiments/07_classification_modelling_20261207.ipynb).
 - **Preprocessing.** [Classifier sensitivity check](running.md#preprocessing-sensitivity) and the [settings used by the earlier notebooks](experiments/configs_of_the_time/).
 - **Exploration.** [Supporting distributions](experiments/exploration_distributions/README.md) and [data dictionary](../data/README.md).
