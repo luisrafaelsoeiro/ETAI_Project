@@ -45,7 +45,7 @@ def _member_space(member, X):
         if len(names) != z.shape[1] or len(set(names)) != len(names):
             raise ValueError('Invalid feature names')
     except (AttributeError, ValueError, TypeError, NotImplementedError):
-        # Never invent a mapping to raw features for an unknown future transformer.
+        # Unknown transformers may change the column order.
         names = [f'transformed_{i}' for i in range(z.shape[1])]
     estimator = pipe.steps[-1][1]
     def probability(a):
