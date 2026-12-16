@@ -160,6 +160,8 @@ Shared data preparation, validation, tuning and persistence live in [src](src/).
 - Nadeau, C. & Bengio, Y. (2003). Inference for the generalization error. *Machine Learning*, 52(3), 239–281. (Corrected resampled t-test used to compare options on the same folds.)
 - Holm, S. (1979). A simple sequentially rejective multiple test procedure. *Scandinavian Journal of Statistics*, 6(2), 65–70. (Adjustment when several options are compared at once.)
 - Tomita, T. M. et al. (2020). Sparse projection oblique randomer forests. *Journal of Machine Learning Research*, 21(104), 1–39. (Idea behind the oblique random forest.)
+- Breiman, L. (2001). Random forests. *Machine Learning*, 45(1), 5–32. (Base of the oblique random forest used for classification.)
+- Friedman, J. H. (2001). Greedy function approximation: a gradient boosting machine. *Annals of Statistics*, 29(5), 1189–1232. (Gradient boosting used in the spend model.)
 - Breunig, M. M., Kriegel, H.-P., Ng, R. T. & Sander, J. (2000). LOF: identifying density-based local outliers. *Proceedings of ACM SIGMOD*, 93–104.
 - Liu, F. T., Ting, K. M. & Zhou, Z.-H. (2008). Isolation forest. *Proceedings of IEEE ICDM*, 413–422.
 - Lundberg, S. M. & Lee, S.-I. (2017). A unified approach to interpreting model predictions. *Advances in Neural Information Processing Systems*, 30. (SHAP.)
