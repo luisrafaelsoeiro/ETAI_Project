@@ -7,7 +7,8 @@ Run after selecting the configuration:
 
 By default the historical holdout is neither fitted on nor scored, and the development results go
 to development_explanations.json. --score-holdout adds the one-time holdout report
-(historical_holdout.json); it produced docs/experiments/regression_20261209 for the depth-3 blend.
+(historical_holdout.json); it produced docs/experiments/regression_20261209 for the depth-3 blend and
+docs/experiments/regression_depth2 for the delivered depth-2 blend, after that choice was fixed.
 
 - SHAP: the model fitted on the training rows of the last development fold explains that
   fold's validation rows (out of fold), so the holdout plays no part in the explanation.
