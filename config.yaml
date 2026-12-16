@@ -665,12 +665,14 @@ regression:
   metrics: [rmse, mae, r2]            # reported; options in regression/evaluate.py (SCORING)
   selection_metric: rmse
   # Notebook 08 compares the business rule, boosting and their weighted average.
+  # The blend was first chosen with max_depth 3; depth 2 replaced it after the regularisation
+  # checks (notebook 08, sections 3.3 to 3.6). The experiment scripts keep depth 3 as that reference.
   model:
     type: hist_gradient_boosting
     params:
       max_iter: 300
       learning_rate: 0.04
-      max_depth: 3
+      max_depth: 2
       min_samples_leaf: 40
       l2_regularization: 1.0
       random_state: 42

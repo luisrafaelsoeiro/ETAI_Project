@@ -27,6 +27,7 @@ python tests/test_gap_bounds.py              # limits for the last purchase gap:
 python -m unittest discover -s tests -p test_history_recovery.py  # optional purchase history study
 python -m experiments.recovery_summary  # check the archived development folds without fitting models
 python tests/test_explain.py               # permutation importance, SHAP, LIME on a small pipeline
+python tests/test_nested_grid.py           # nested grid selection rule; depth-3 reference of the spend studies
 ```
 
 The optional nested threshold study uses development data.

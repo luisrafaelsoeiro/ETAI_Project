@@ -1,17 +1,20 @@
-"""Selection rule and saved records of the nested grid search (`experiments.nested_grid`).
+"""Selection rule and saved records of the nested grid search (`experiments.nested_grid`), and the
+depth-3 reference that the experiment scripts keep after the change to depth 2.
 
 Run: python tests/test_nested_grid.py
 """
+import inspect
 import json
 import sys
 import unittest
 from pathlib import Path
 
 import pandas as pd
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from experiments.nested_grid import GRID, WEIGHTS, select
+from experiments.nested_grid import GRID, INITIAL_MAX_DEPTH, WEIGHTS, select
 
 RECORDS = ROOT / "docs/experiments/nested_grid"
 
@@ -52,6 +55,36 @@ class RecordsTest(unittest.TestCase):
                                "learning_rate == 0.04 and l2_regularization == 1 and weight == 0.5")
         self.assertEqual(len(current), 5)
         self.assertEqual(len(GRID["learning_rate"]) * 81 * len(WEIGHTS), 729)
+
+
+class DepthHistoryTest(unittest.TestCase):
+    """config.yaml delivers depth 2; the archived studies keep the depth-3 blend they were run with."""
+
+    def setUp(self):
+        config = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
+        self.params = config["regression"]["model"]["params"]
+        self.info = json.loads((RECORDS / "run_info.json").read_text(encoding="utf-8"))
+
+    def test_only_max_depth_differs_from_the_search_reference(self):
+        self.assertEqual(self.params["max_depth"], 2)
+        self.assertEqual(INITIAL_MAX_DEPTH, 3)
+        reference = self.info["current_params"]
+        self.assertEqual(reference, {**{k: self.params[k] for k in reference}, "max_depth": INITIAL_MAX_DEPTH})
+
+    def test_scripts_default_to_the_archived_depth(self):
+        from experiments import conditional_spend, noise_control
+        self.assertEqual(conditional_spend.INITIAL_MAX_DEPTH, 3)
+        self.assertEqual(noise_control.INITIAL_MAX_DEPTH, 3)
+
+    def test_explanations_leave_the_holdout_alone_by_default(self):
+        from regression.explain import explain
+        self.assertIs(inspect.signature(explain).parameters["score_holdout"].default, False)
+
+    def test_final_record_describes_the_configured_model(self):
+        record = json.loads((ROOT / "docs/experiments/regression_depth2/development_explanations.json")
+                            .read_text(encoding="utf-8"))
+        self.assertEqual(record["model"]["params"], self.params)
+        self.assertNotIn("n_rows", record)  # no holdout rows were scored
 
 
 if __name__ == "__main__":

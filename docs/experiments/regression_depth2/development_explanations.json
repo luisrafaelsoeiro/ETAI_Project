@@ -1,0 +1,42 @@
+{
+  "scope": "Development rows only: out-of-fold predictions and SHAP on the last fold",
+  "model": {
+    "type": "hist_gradient_boosting",
+    "params": {
+      "max_iter": 300,
+      "learning_rate": 0.04,
+      "max_depth": 2,
+      "min_samples_leaf": 40,
+      "l2_regularization": 1.0,
+      "random_state": 42
+    },
+    "target_transform": "none",
+    "rule_blend": {
+      "weight": 0.5,
+      "expression": "purchase_count_365d * prior_mean_purchase_value / 4"
+    }
+  },
+  "development_oof": {
+    "model": {
+      "rmse": 1893.2555837699515,
+      "mae": 1206.045695254276,
+      "median_ae": 707.3058773724747,
+      "r2": 0.39385739015685484,
+      "bias": -218.6632744645109
+    },
+    "business_rule": {
+      "rmse": 1957.1449018808596,
+      "mae": 1278.2531870738565,
+      "median_ae": 762.6490384615385,
+      "r2": 0.3522576633798348,
+      "bias": -162.0679024439885
+    },
+    "rows": 2215
+  },
+  "shap": {
+    "scope": "Out-of-fold: last development fold (443 purchases, model fitted on the 2096 earlier training purchases)",
+    "method": "TreeSHAP of the learned model (values in EUR), times 0.5, plus the rule term (0.5 x rule)",
+    "max_additivity_error_eur": 2.7284841053187847e-12,
+    "shap_version": "0.54.1"
+  }
+}
