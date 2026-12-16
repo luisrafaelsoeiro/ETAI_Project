@@ -105,7 +105,7 @@ For a short review, start with **07** and **08**. Use **00–06** to trace the d
 
 ## Dashboard for the commercial team
 
-[Open the dashboard (ETAI_dashboard.pbix)](dashboard/ETAI_dashboard.pbix) in Power BI Desktop. It reads `data/dashboard/purchases_clean.csv` and `data/dashboard/customers_clean.csv`, both written by notebook 10. It uses the training purchases only (6,469 purchases, 607 customers, July 2015 to February 2025). Every page can be filtered by year, salesperson, commercial zone and payment type. Screenshots are in [dashboard/screenshots](dashboard/screenshots/).
+[Open the dashboard (ETAI_dashboard.pbix)](dashboard/ETAI_dashboard.pbix) in Power BI Desktop. It reads `data/dashboard/purchases_clean.csv` and `data/dashboard/customers_clean.csv`, both written by notebook 10. The first six pages analyse training purchases (6,469 purchases, 607 customers, July 2015 to February 2025). The Predictions page reads `data/dashboard/customer_outlook.csv`, with one row per customer's latest test purchase. Every page can be filtered by year, salesperson, commercial zone and payment type. Screenshots are in [dashboard/screenshots](dashboard/screenshots/).
 
 | Page | What it shows | What it means for the business |
 |---|---|---|
@@ -115,12 +115,13 @@ For a short review, start with **07** and **08**. Use **00–06** to trace the d
 | Customers | 629 of the 1,143 customers have purchases on record. Customers who joined in 2015–2017 return 57–67% of the time, against 25–49% for those who joined in 2018–2022. The most active customers return after 80–100% of their purchases. | Compare cohorts at the same customer tenure before targeting newer accounts. |
 | Key Drivers | The Power BI key influencers visual, run on the same data, ranks the factors and segments linked to a return. | It gives the commercial team a quick view, independent of our models, of which customer profiles return least, to compare with the SHAP explanations of the classifier. |
 | Calendar | Q2 has the highest rate (58.6%) and Q1 the lowest (53.9%). December reaches 58.8% against 55.7% for the rest of the year. The last 7 days of the month differ by only one point (56.7% against 55.7%). | Return rates vary less by quarter than by time since the previous purchase. |
+| Predictions | For 206 customers, we multiply the probability of returning by predicted spend if they return. The average expected spend is €809.50. | We flagged 22 customers with a return probability below 50% and conditional spend at or above the median (€594.28). The 90-day windows start on different dates, so we would update the scores before contacting customers. |
 
 **First-time buyers.** Only 33.3% of first purchases (603) are followed by another within 90 days, and the classifier is weakest on this group (F1 0.30). We would compare a welcome offer with a control group to measure its effect on 90-day returns.
 
 ![Dashboard overview](dashboard/screenshots/01_overview.jpg)
 
-To open it on another computer, point both sources at your copy of the repository: **Transform data → Data source settings → Change source**, then **Refresh**.
+To refresh the dashboard on another computer, point the three CSV sources to `data/dashboard/` in your copy of the repository. **Transform data → Data source settings → Change source**, then **Refresh**.
 
 ## Repository structure
 
@@ -146,7 +147,7 @@ To open it on another computer, point both sources at your copy of the repositor
 ├── dashboard/                   # Power BI dashboard and screenshots
 ├── data/
 │   ├── raw/                     # train.csv, test.csv, clientes.csv, sample_submission.csv
-│   ├── dashboard/               # cleaned tables written by notebook 10 for Power BI
+│   ├── dashboard/               # cleaned tables and customer predictions for Power BI
 │   ├── examples/                # new purchases for trying predict.py
 │   └── README.md                # input definitions
 ├── results/                     # created by main.py / predict.py: reports, predictions (not tracked)

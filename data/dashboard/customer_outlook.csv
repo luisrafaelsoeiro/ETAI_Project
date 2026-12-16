@@ -1,0 +1,207 @@
+Customer,Company,Purchase,Date,Year,Salesperson,Zone,Payment,Segment,Probability,ReturnFlag,Conditional,Expected
+942149,Excel Is Not A Database Ltd 450,10006175,2026-09-27,2026,Rep 1,Zone 1,Type 7,High value,0.592874,1,3269.4,1938.34
+816609,Excel Is Not A Database Ltd 765,10006140,2025-08-12,2025,Rep 9,Zone 4,Type 7,Develop,0.535821,1,356.31,190.92
+807493,Excel Is Not A Database Ltd 790,10004255,2026-08-22,2026,Rep 1,Zone 2,Type 10,High value,0.726404,1,4615.72,3352.88
+702119,Excel Is Not A Database Ltd 962,10003172,2026-09-29,2026,Rep 1,Zone 2,Type 2,High value,0.716403,1,1888.97,1353.26
+519184,Excel Is Not A Database Ltd 32,10004658,2026-10-02,2026,Rep 1,Zone 4,Type 12,High value,0.961018,1,2415.15,2321.0
+652651,Excel Is Not A Database Ltd 356,10001353,2026-09-13,2026,Rep 4,Zone 5,Type 7,Monitor,0.471826,0,413.85,195.27
+561391,Excel Is Not A Database Ltd 843,10007472,2026-09-25,2026,Rep 9,Zone 4,Type 12,High value,0.774484,1,798.09,618.11
+386654,Excel Is Not A Database Ltd 402,10005642,2026-10-05,2026,Rep 1,Zone 2,Type 4,High value,0.597472,1,1690.23,1009.87
+475951,Excel Is Not A Database Ltd 1102,10002809,2026-08-03,2026,Rep 4,Zone 1,Type 7,High value,0.83487,1,3539.59,2955.1
+315758,Excel Is Not A Database Ltd 43,10000336,2025-10-11,2025,Rep 1,Zone 4,Type 12,High value,0.722917,1,642.77,464.67
+258332,Excel Is Not A Database Ltd 1128,10007613,2026-10-06,2026,Rep 1,Zone 4,Type 9,High value,0.986658,1,6708.39,6618.89
+265137,Excel Is Not A Database Ltd 619,10006075,2026-09-26,2026,Rep 9,Zone 4,Type 12,Develop,0.577519,1,547.28,316.06
+316670,Excel Is Not A Database Ltd 716,10001490,2026-09-28,2026,Rep 9,Zone 4,Type 7,High value,0.78021,1,1093.21,852.93
+939092,Excel Is Not A Database Ltd 900,10003918,2026-10-03,2026,Rep 1,Zone 1,Unknown,High value,0.909078,1,6967.51,6334.01
+846138,Excel Is Not A Database Ltd 418,10002166,2026-08-29,2026,Rep 1,Zone 1,Type 7,High value,0.839771,1,2077.14,1744.32
+861390,Excel Is Not A Database Ltd 189,10001858,2026-10-03,2026,Rep 1,Zone 1,Type 7,High value,0.878146,1,3383.15,2970.9
+227020,Excel Is Not A Database Ltd 21,10004768,2026-10-03,2026,Rep 1,Zone 1,Type 7,High value,0.832362,1,9898.87,8239.44
+441324,Excel Is Not A Database Ltd 146,10001573,2026-08-29,2026,Rep 4,Zone 1,Type 7,High value,0.806825,1,2732.01,2204.25
+856505,Excel Is Not A Database Ltd 622,10004968,2026-10-03,2026,Rep 1,Zone 1,Type 7,High value,0.558452,1,725.16,404.97
+856638,Excel Is Not A Database Ltd 492,10001186,2026-10-03,2026,Rep 4,Zone 1,Type 7,High value,0.708137,1,645.75,457.28
+248016,Excel Is Not A Database Ltd 1082,10004362,2026-10-03,2026,Rep 1,Zone 1,Type 7,High value,0.852953,1,2417.31,2061.85
+427118,Excel Is Not A Database Ltd 679,10005348,2026-07-11,2026,Rep 1,Zone 1,Type 7,Monitor,0.444293,0,576.14,255.97
+264090,Excel Is Not A Database Ltd 202,10003432,2026-07-13,2026,Rep 4,Zone 1,Type 7,High value,0.623848,1,1462.46,912.35
+902830,Excel Is Not A Database Ltd 960,10002400,2026-08-29,2026,Rep 1,Zone 1,Type 7,High value,0.792298,1,4432.42,3511.8
+702026,Excel Is Not A Database Ltd 1137,10006154,2026-07-11,2026,Rep 4,Zone 1,Type 7,Monitor,0.227886,0,281.99,64.26
+583677,Excel Is Not A Database Ltd 631,10005276,2026-06-06,2026,Rep 4,Zone 5,Type 7,High value,0.733385,1,2054.02,1506.39
+942170,Excel Is Not A Database Ltd 142,10003730,2026-10-03,2026,Rep 4,Zone 1,Type 7,High value,0.829448,1,3063.37,2540.91
+755628,Excel Is Not A Database Ltd 9,10006147,2026-10-03,2026,Rep 1,Zone 1,Type 7,High value,0.896498,1,7423.92,6655.53
+974136,Excel Is Not A Database Ltd 910,10002664,2025-11-21,2025,Rep 1,Zone 4,Type 8,High value,0.831203,1,2124.54,1765.92
+610152,Excel Is Not A Database Ltd 398,10000025,2026-07-12,2026,Rep 4,Zone 1,Type 7,High value,0.579566,1,1005.37,582.68
+218902,Excel Is Not A Database Ltd 389,10004695,2026-08-29,2026,Rep 1,Zone 1,Type 7,High value,0.846487,1,1891.54,1601.16
+281093,Excel Is Not A Database Ltd 390,10006456,2025-06-21,2025,Rep 1,Zone 4,Type 7,Monitor,0.322845,0,509.28,164.42
+438652,Excel Is Not A Database Ltd 599,10003130,2026-09-01,2026,Rep 1,Zone 1,Type 7,High value,0.866726,1,2426.63,2103.22
+359193,Excel Is Not A Database Ltd 657,10002894,2026-09-28,2026,Rep 9,Zone 4,Type 7,High value,0.730127,1,710.78,518.96
+360682,Excel Is Not A Database Ltd 145,10000189,2025-06-22,2025,Rep 1,Zone 4,Type 7,Monitor,0.28997,0,422.0,122.37
+669318,Excel Is Not A Database Ltd 409,10003808,2025-11-29,2025,Rep 9,Zone 4,Type 7,Monitor,0.410268,0,517.61,212.36
+180223,Excel Is Not A Database Ltd 159,10000691,2026-02-01,2026,Rep 1,Zone 4,Type 12,Develop,0.521554,1,213.75,111.48
+254086,Excel Is Not A Database Ltd 522,10001061,2025-06-27,2025,Rep 1,Zone 4,Type 12,Monitor,0.285488,0,370.09,105.66
+206093,Excel Is Not A Database Ltd 655,10002695,2026-07-26,2026,Rep 4,Zone 1,Type 9,High value,0.63248,1,2930.66,1853.58
+249433,Excel Is Not A Database Ltd 467,10005352,2025-07-18,2025,Rep 1,Zone 4,Unknown,High value,0.552362,1,1743.78,963.2
+666844,Excel Is Not A Database Ltd 969,10006422,2026-06-26,2026,Rep 4,Zone 1,Type 7,High value,0.592942,1,1789.75,1061.22
+864223,Excel Is Not A Database Ltd 52,10007418,2026-08-29,2026,Rep 1,Zone 1,Type 7,High value,0.77854,1,6761.65,5264.21
+912412,Excel Is Not A Database Ltd 261,10002150,2026-07-26,2026,Rep 1,Zone 1,Type 7,High value,0.630868,1,1573.89,992.92
+211290,Excel Is Not A Database Ltd 870,10004765,2026-07-04,2026,Rep 4,Zone 1,Type 7,Monitor,0.292803,0,278.47,81.54
+225882,Excel Is Not A Database Ltd 879,10004665,2026-06-26,2026,Rep 1,Zone 1,Type 10,High value,0.605114,1,3359.66,2032.98
+497930,Excel Is Not A Database Ltd 981,10001668,2026-07-11,2026,Rep 4,Zone 1,Type 7,High value,0.655417,1,2567.74,1682.94
+168942,Excel Is Not A Database Ltd 677,10006212,2026-07-26,2026,Rep 4,Zone 1,Type 7,High value,0.67273,1,1600.44,1076.66
+315455,Excel Is Not A Database Ltd 515,10006331,2026-10-03,2026,Rep 1,Zone 1,Type 7,High value,0.87379,1,6550.43,5723.7
+793475,Excel Is Not A Database Ltd 586,10000368,2026-07-13,2026,Rep 4,Zone 1,Type 7,High value,0.559481,1,947.83,530.29
+815383,Excel Is Not A Database Ltd 194,10001778,2026-09-19,2026,Rep 1,Zone 3,Type 4,High value,0.661278,1,2851.91,1885.91
+131189,Excel Is Not A Database Ltd 24,10005776,2026-07-04,2026,Rep 4,Zone 1,Type 7,High value,0.584242,1,1416.27,827.44
+547119,Excel Is Not A Database Ltd 291,10000526,2026-05-03,2026,Rep 1,Zone 1,Type 7,High value,0.586997,1,2278.67,1337.57
+928307,Excel Is Not A Database Ltd 365,10005904,2025-12-07,2025,Rep 4,Zone 4,Type 8,Retention priority,0.414713,0,862.39,357.64
+280420,Excel Is Not A Database Ltd 545,10004587,2026-09-13,2026,Rep 4,Zone 1,Type 7,High value,0.594198,1,1031.15,612.71
+924977,Excel Is Not A Database Ltd 137,10001165,2026-07-21,2026,Rep 4,Zone 1,Type 7,Monitor,0.490953,0,352.47,173.05
+991454,Excel Is Not A Database Ltd 527,10007025,2026-07-12,2026,Rep 1,Zone 1,Type 7,Monitor,0.282668,0,369.81,104.53
+209685,Excel Is Not A Database Ltd 983,10004279,2026-07-04,2026,Rep 4,Zone 1,Type 7,Monitor,0.297562,0,301.5,89.71
+801104,Excel Is Not A Database Ltd 894,10005719,2026-07-11,2026,Rep 1,Zone 1,Type 7,Monitor,0.347516,0,577.02,200.52
+120503,Excel Is Not A Database Ltd 267,10005595,2026-07-04,2026,Rep 4,Zone 1,Type 7,Monitor,0.42666,0,470.8,200.87
+274962,Excel Is Not A Database Ltd 186,10001309,2026-07-11,2026,Rep 1,Zone 1,Type 7,High value,0.529318,1,694.69,367.71
+279654,Excel Is Not A Database Ltd 528,10003029,2026-07-04,2026,Rep 4,Zone 1,Type 7,Retention priority,0.468562,0,1024.04,479.83
+952237,Excel Is Not A Database Ltd 193,10003973,2025-07-05,2025,Rep 4,Zone 4,Type 12,Retention priority,0.393326,0,797.62,313.72
+363943,Excel Is Not A Database Ltd 1050,10007503,2025-09-06,2025,Rep 4,Zone 4,Type 7,Monitor,0.423369,0,435.4,184.33
+361592,Excel Is Not A Database Ltd 1113,10001143,2026-08-29,2026,Rep 4,Zone 1,Type 7,Monitor,0.465935,0,455.25,212.12
+151492,Excel Is Not A Database Ltd 967,10007112,2026-07-04,2026,Rep 1,Zone 1,Type 7,High value,0.815358,1,2225.92,1814.92
+757183,Excel Is Not A Database Ltd 46,10005847,2026-07-26,2026,Rep 1,Zone 1,Type 7,High value,0.568465,1,691.87,393.3
+800148,Excel Is Not A Database Ltd 912,10001034,2026-07-04,2026,Rep 4,Zone 1,Type 7,Monitor,0.329103,0,516.67,170.04
+227428,Excel Is Not A Database Ltd 647,10004869,2026-04-11,2026,Rep 4,Zone 1,Type 7,Retention priority,0.495965,0,2786.34,1381.93
+688367,Excel Is Not A Database Ltd 85,10004621,2025-11-15,2025,Unassigned,Zone 4,Type 7,High value,0.501651,1,713.66,358.01
+488020,Excel Is Not A Database Ltd 842,10005512,2026-07-26,2026,Rep 1,Zone 1,Type 7,High value,0.565122,1,799.65,451.9
+475976,Excel Is Not A Database Ltd 133,10006474,2026-08-29,2026,Rep 4,Zone 1,Type 7,Monitor,0.376541,0,415.74,156.54
+475032,Excel Is Not A Database Ltd 1045,10005744,2026-09-11,2026,Rep 4,Zone 1,Type 7,High value,0.656107,1,1325.54,869.7
+953797,Excel Is Not A Database Ltd 167,10004898,2026-10-05,2026,Rep 1,Zone 1,Unknown,High value,0.814873,1,1492.82,1216.46
+703834,Excel Is Not A Database Ltd 432,10001179,2026-08-24,2026,Rep 1,Zone 1,Type 7,High value,0.853971,1,3418.92,2919.66
+175701,Excel Is Not A Database Ltd 1057,10000269,2026-04-25,2026,Rep 4,Zone 1,Type 7,Monitor,0.289396,0,173.09,50.09
+516273,Excel Is Not A Database Ltd 486,10004221,2026-09-20,2026,Rep 9,Zone 4,Type 7,Monitor,0.471941,0,536.16,253.04
+799693,Excel Is Not A Database Ltd 922,10001322,2026-04-14,2026,Rep 9,Zone 4,Type 7,Monitor,0.450833,0,280.39,126.41
+519991,Excel Is Not A Database Ltd 1007,10000370,2026-09-26,2026,Rep 9,Zone 4,Type 7,Develop,0.534088,1,512.64,273.79
+137415,Excel Is Not A Database Ltd 1105,10007534,2026-08-11,2026,Rep 4,Zone 4,Type 7,High value,0.827362,1,1789.82,1480.83
+122356,Excel Is Not A Database Ltd 220,10000327,2026-08-30,2026,Rep 9,Zone 4,Type 12,Develop,0.540667,1,586.5,317.1
+206888,Excel Is Not A Database Ltd 259,10003566,2026-08-14,2026,Rep 9,Zone 4,Type 7,Monitor,0.416165,0,439.84,183.05
+738735,Excel Is Not A Database Ltd 561,10003297,2026-08-29,2026,Rep 4,Zone 1,Type 7,High value,0.702186,1,2972.61,2087.33
+625161,Excel Is Not A Database Ltd 407,10006835,2026-07-12,2026,Rep 1,Zone 1,Unknown,High value,0.613446,1,1003.41,615.54
+449027,Excel Is Not A Database Ltd 285,10004116,2026-07-12,2026,Rep 4,Zone 1,Type 7,Retention priority,0.469422,0,1343.6,630.72
+322897,Excel Is Not A Database Ltd 652,10005132,2026-07-04,2026,Rep 1,Zone 1,Type 7,Retention priority,0.481546,0,1198.73,577.24
+547470,Excel Is Not A Database Ltd 824,10001137,2026-07-11,2026,Rep 1,Zone 1,Type 7,Monitor,0.374051,0,554.98,207.59
+146476,Excel Is Not A Database Ltd 504,10002325,2026-07-04,2026,Rep 4,Zone 1,Type 7,Retention priority,0.433426,0,713.93,309.44
+590227,Excel Is Not A Database Ltd 541,10002591,2026-09-13,2026,Rep 1,Zone 1,Unknown,Monitor,0.384641,0,445.75,171.45
+262488,Excel Is Not A Database Ltd 1046,10006040,2025-07-12,2025,Rep 4,Zone 4,Type 7,Monitor,0.237249,0,198.31,47.05
+119885,Excel Is Not A Database Ltd 50,10001327,2026-07-26,2026,Rep 4,Zone 1,Type 7,High value,0.542931,1,1634.23,887.27
+529466,Excel Is Not A Database Ltd 455,10001176,2026-09-26,2026,Rep 4,Zone 1,Type 7,High value,0.755276,1,1776.41,1341.68
+303976,Excel Is Not A Database Ltd 944,10003651,2026-06-08,2026,Rep 9,Zone 4,Type 7,Monitor,0.455244,0,314.88,143.35
+962551,Excel Is Not A Database Ltd 533,10001885,2026-08-31,2026,Rep 9,Zone 4,Type 7,High value,0.77898,1,1047.35,815.86
+239651,Excel Is Not A Database Ltd 623,10000035,2026-08-24,2026,Rep 1,Zone 4,Type 12,High value,0.781987,1,695.83,544.13
+660784,Excel Is Not A Database Ltd 1013,10006530,2026-08-31,2026,Rep 4,Zone 4,Type 10,High value,0.657977,1,769.43,506.27
+323406,Excel Is Not A Database Ltd 18,10002880,2026-07-11,2026,Rep 4,Zone 1,Type 7,High value,0.616286,1,1591.66,980.92
+128695,Excel Is Not A Database Ltd 219,10004564,2026-07-20,2026,Rep 4,Zone 4,Type 12,Monitor,0.493673,0,505.3,249.45
+379109,Excel Is Not A Database Ltd 69,10003817,2025-11-15,2025,Rep 1,Zone 4,Type 7,Retention priority,0.468342,0,1209.11,566.28
+429291,Excel Is Not A Database Ltd 673,10002240,2026-07-04,2026,Rep 4,Zone 1,Type 7,Retention priority,0.427931,0,779.03,333.37
+508217,Excel Is Not A Database Ltd 105,10001609,2026-03-07,2026,Rep 4,Zone 4,Unknown,Retention priority,0.458231,0,1016.69,465.88
+654276,Excel Is Not A Database Ltd 1125,10001056,2025-08-18,2025,Rep 1,Zone 4,Type 12,Monitor,0.382408,0,511.8,195.72
+214701,Excel Is Not A Database Ltd 270,10000279,2026-08-29,2026,Rep 4,Zone 1,Type 7,Monitor,0.468158,0,462.01,216.29
+543488,Excel Is Not A Database Ltd 31,10005650,2025-07-25,2025,Rep 1,Zone 4,Type 12,Monitor,0.363759,0,241.27,87.76
+185701,Excel Is Not A Database Ltd 654,10002414,2026-08-07,2026,Rep 9,Zone 4,Type 7,Monitor,0.458788,0,474.06,217.49
+826148,Excel Is Not A Database Ltd 1022,10001299,2026-01-11,2026,Rep 9,Zone 4,Type 7,Monitor,0.37711,0,406.28,153.21
+396824,Excel Is Not A Database Ltd 988,10000979,2026-01-20,2026,Rep 9,Zone 4,Type 7,Monitor,0.3521,0,155.44,54.73
+641309,Excel Is Not A Database Ltd 901,10004140,2026-07-04,2026,Rep 4,Zone 5,Type 7,Retention priority,0.465236,0,1081.86,503.32
+541164,Excel Is Not A Database Ltd 135,10007478,2025-08-09,2025,Rep 1,Zone 4,Type 12,Monitor,0.326082,0,590.57,192.57
+309223,Excel Is Not A Database Ltd 188,10003353,2025-11-21,2025,Rep 4,Zone 4,Type 12,Retention priority,0.489331,0,1414.32,692.07
+597463,Excel Is Not A Database Ltd 830,10004545,2025-09-22,2025,Rep 1,Zone 4,Type 12,Develop,0.539419,1,442.29,238.58
+928824,Excel Is Not A Database Ltd 585,10001729,2026-04-25,2026,Rep 4,Zone 5,Type 12,Monitor,0.330644,0,434.84,143.78
+395717,Excel Is Not A Database Ltd 68,10002191,2025-08-16,2025,Rep 1,Zone 4,Type 7,Monitor,0.301928,0,467.16,141.05
+481987,Excel Is Not A Database Ltd 400,10002672,2026-04-25,2026,Rep 4,Zone 5,Type 7,Monitor,0.356484,0,407.64,145.32
+229943,Excel Is Not A Database Ltd 149,10005993,2026-08-29,2026,Rep 4,Zone 5,Type 7,High value,0.763024,1,1448.55,1105.28
+823441,Excel Is Not A Database Ltd 268,10002401,2026-06-13,2026,Rep 4,Zone 5,Type 7,High value,0.606271,1,2544.13,1542.43
+140182,Excel Is Not A Database Ltd 203,10007307,2026-08-25,2026,Rep 9,Zone 4,Type 12,Develop,0.511301,1,522.09,266.95
+886991,Excel Is Not A Database Ltd 588,10003821,2025-08-19,2025,Rep 9,Zone 4,Type 7,Monitor,0.377772,0,299.79,113.25
+591716,Excel Is Not A Database Ltd 433,10007181,2025-12-05,2025,Rep 9,Zone 4,Type 12,Monitor,0.379162,0,349.83,132.64
+868700,Excel Is Not A Database Ltd 682,10000953,2026-09-19,2026,Rep 9,Zone 4,Type 7,High value,0.795634,1,901.66,717.39
+385169,Excel Is Not A Database Ltd 12,10007444,2025-08-26,2025,Rep 9,Zone 4,Type 12,Monitor,0.477483,0,430.93,205.76
+247365,Excel Is Not A Database Ltd 789,10000046,2026-07-11,2026,Rep 9,Zone 4,Type 7,Monitor,0.499229,0,518.98,259.09
+368752,Excel Is Not A Database Ltd 361,10004411,2026-09-11,2026,Rep 9,Zone 4,Type 7,Monitor,0.352245,0,325.31,114.59
+511246,Excel Is Not A Database Ltd 687,10005289,2025-08-29,2025,Rep 9,Zone 4,Type 7,Monitor,0.332453,0,532.86,177.15
+175889,Excel Is Not A Database Ltd 152,10000964,2026-08-31,2026,Rep 4,Zone 4,Type 12,High value,0.621557,1,801.64,498.26
+476917,Excel Is Not A Database Ltd 369,10001006,2025-11-18,2025,Rep 9,Zone 4,Type 7,Monitor,0.465299,0,355.42,165.38
+683049,Excel Is Not A Database Ltd 316,10005191,2026-09-22,2026,Rep 1,Zone 2,Type 2,High value,0.671655,1,3529.67,2370.72
+371708,Excel Is Not A Database Ltd 552,10001683,2025-10-27,2025,Rep 9,Zone 4,Type 7,Monitor,0.496563,0,465.53,231.16
+802536,Excel Is Not A Database Ltd 537,10004824,2025-10-14,2025,Rep 9,Zone 4,Type 12,Retention priority,0.478845,0,597.98,286.34
+795676,Excel Is Not A Database Ltd 562,10005549,2026-09-29,2026,Rep 1,Zone 2,Unknown,High value,0.665498,1,1437.96,956.96
+531725,Excel Is Not A Database Ltd 414,10002081,2026-09-29,2026,Rep 1,Zone 2,Type 2,High value,0.727065,1,6363.33,4626.55
+429582,Excel Is Not A Database Ltd 354,10004400,2026-09-29,2026,Rep 1,Zone 2,Type 2,High value,0.753319,1,2731.69,2057.83
+770471,Excel Is Not A Database Ltd 946,10003091,2026-09-29,2026,Rep 1,Zone 2,Type 10,High value,0.658836,1,2624.77,1729.29
+552585,Excel Is Not A Database Ltd 36,10007249,2026-08-29,2026,Rep 4,Zone 5,Type 9,High value,0.656134,1,1683.02,1104.29
+512551,Excel Is Not A Database Ltd 1040,10003254,2026-09-29,2026,Rep 1,Zone 2,Type 4,High value,0.655453,1,1713.31,1122.99
+287353,Excel Is Not A Database Ltd 1032,10004573,2026-09-29,2026,Rep 1,Zone 2,Type 11,High value,0.698102,1,2501.06,1745.99
+109654,Excel Is Not A Database Ltd 287,10000700,2025-09-06,2025,Rep 4,Zone 4,Type 7,Monitor,0.253889,0,399.07,101.32
+216349,Excel Is Not A Database Ltd 481,10003303,2026-07-20,2026,Rep 4,Zone 4,Type 2,Monitor,0.424272,0,416.38,176.66
+889822,Excel Is Not A Database Ltd 966,10004452,2025-09-06,2025,Rep 4,Zone 4,Type 12,Monitor,0.247569,0,539.4,133.54
+907336,Excel Is Not A Database Ltd 1085,10003291,2026-08-29,2026,Rep 9,Zone 4,Type 7,High value,0.663064,1,1338.58,887.56
+382469,Excel Is Not A Database Ltd 1037,10001246,2026-08-22,2026,Unassigned,Zone 2,Type 10,High value,0.576425,1,1330.35,766.85
+652441,Excel Is Not A Database Ltd 56,10001872,2026-09-29,2026,Rep 1,Zone 2,Type 2,High value,0.586517,1,3410.23,2000.16
+282021,Excel Is Not A Database Ltd 1083,10000945,2025-10-03,2025,Rep 1,Zone 4,Type 7,Monitor,0.368146,0,570.77,210.13
+971351,Excel Is Not A Database Ltd 388,10002740,2026-01-05,2026,Rep 9,Zone 4,Type 12,Monitor,0.369073,0,161.61,59.65
+857692,Excel Is Not A Database Ltd 1140,10001619,2026-02-07,2026,Rep 4,Zone 4,Type 12,Retention priority,0.371794,0,1222.45,454.5
+781977,Excel Is Not A Database Ltd 330,10000357,2026-08-29,2026,Rep 1,Zone 1,Type 7,High value,0.689471,1,3107.92,2142.82
+858609,Excel Is Not A Database Ltd 1014,10004685,2026-09-28,2026,Rep 9,Zone 4,Type 7,Monitor,0.442087,0,353.26,156.17
+424538,Excel Is Not A Database Ltd 315,10006543,2025-10-13,2025,Rep 1,Zone 4,Type 7,Monitor,0.365226,0,351.1,128.23
+523922,Excel Is Not A Database Ltd 720,10002241,2026-08-29,2026,Rep 1,Zone 1,Unknown,High value,0.66494,1,1188.28,790.13
+621111,Excel Is Not A Database Ltd 14,10004730,2026-09-08,2026,Rep 4,Zone 4,Type 7,Monitor,0.352345,0,524.57,184.83
+394578,Excel Is Not A Database Ltd 343,10004750,2026-09-11,2026,Rep 4,Zone 4,Type 7,Monitor,0.292578,0,441.72,129.24
+182819,Excel Is Not A Database Ltd 804,10005374,2026-09-07,2026,Rep 4,Zone 4,Type 7,Retention priority,0.468677,0,600.99,281.67
+964790,Excel Is Not A Database Ltd 587,10007335,2025-10-27,2025,Rep 9,Zone 4,Type 12,Monitor,0.293691,0,435.37,127.86
+876827,Excel Is Not A Database Ltd 627,10003116,2026-01-03,2026,Rep 9,Zone 4,Type 12,Monitor,0.380014,0,172.94,65.72
+588088,Excel Is Not A Database Ltd 460,10003095,2026-03-03,2026,Rep 1,Zone 4,Type 7,Retention priority,0.390536,0,803.43,313.77
+713532,Excel Is Not A Database Ltd 170,10007173,2026-07-11,2026,Rep 1,Zone 1,Type 7,Monitor,0.266256,0,407.63,108.53
+673819,Excel Is Not A Database Ltd 376,10003461,2026-07-11,2026,Rep 4,Zone 1,Type 7,Monitor,0.350768,0,485.47,170.29
+996998,Excel Is Not A Database Ltd 524,10003866,2025-11-05,2025,Rep 4,Zone 4,Type 7,Monitor,0.285988,0,371.81,106.33
+568558,Excel Is Not A Database Ltd 404,10001228,2026-06-20,2026,Rep 1,Zone 1,Type 7,Monitor,0.264976,0,312.13,82.71
+928271,Excel Is Not A Database Ltd 262,10000258,2026-02-14,2026,Rep 1,Zone 4,Type 8,High value,0.60947,1,1015.86,619.14
+501787,Excel Is Not A Database Ltd 721,10006693,2026-07-12,2026,Rep 4,Zone 1,Type 7,Monitor,0.317809,0,380.37,120.89
+645017,Excel Is Not A Database Ltd 896,10003022,2025-12-08,2025,Rep 1,Zone 4,Type 7,Retention priority,0.487107,0,949.12,462.32
+371631,Excel Is Not A Database Ltd 595,10001427,2026-07-11,2026,Rep 1,Zone 1,Type 7,Retention priority,0.382525,0,792.84,303.28
+248522,Excel Is Not A Database Ltd 178,10002260,2025-11-17,2025,Unassigned,Zone 3,Type 10,Retention priority,0.417898,0,1544.89,645.61
+629221,Excel Is Not A Database Ltd 209,10007216,2026-07-20,2026,Rep 9,Zone 4,Type 7,Develop,0.523234,1,319.78,167.32
+215423,Excel Is Not A Database Ltd 867,10000099,2025-12-05,2025,Rep 1,Zone 4,Type 12,Retention priority,0.481528,0,751.83,362.03
+750739,Excel Is Not A Database Ltd 413,10001682,2026-09-01,2026,Rep 9,Zone 4,Type 7,High value,0.507078,1,658.94,334.13
+433528,Excel Is Not A Database Ltd 794,10005895,2025-11-30,2025,Rep 9,Zone 4,Type 12,Monitor,0.265189,0,268.46,71.19
+815243,Excel Is Not A Database Ltd 131,10007633,2025-11-30,2025,Rep 9,Zone 4,Unknown,Monitor,0.333216,0,378.34,126.07
+312846,Excel Is Not A Database Ltd 929,10007607,2025-12-01,2025,Rep 1,Zone 2,Type 2,Monitor,0.329614,0,402.16,132.56
+839599,Excel Is Not A Database Ltd 633,10003497,2025-12-10,2025,Rep 1,Zone 4,Type 12,Monitor,0.26435,0,544.04,143.82
+485031,Excel Is Not A Database Ltd 726,10001739,2026-01-11,2026,Rep 9,Zone 4,Type 12,Monitor,0.366166,0,408.39,149.54
+971671,Excel Is Not A Database Ltd 42,10007377,2026-09-26,2026,Rep 9,Zone 4,Type 12,Monitor,0.329121,0,355.52,117.01
+806873,Excel Is Not A Database Ltd 993,10005801,2026-01-03,2026,Rep 9,Zone 4,Type 2,Monitor,0.424444,0,269.13,114.23
+901016,Excel Is Not A Database Ltd 1056,10005901,2026-01-05,2026,Rep 4,Zone 4,Type 7,Monitor,0.352817,0,313.35,110.56
+675269,Excel Is Not A Database Ltd 487,10006257,2026-08-25,2026,Rep 1,Zone 4,Type 12,Monitor,0.429948,0,365.39,157.1
+588588,Excel Is Not A Database Ltd 124,10000088,2026-01-24,2026,Rep 1,Zone 4,Unknown,Retention priority,0.387057,0,1961.67,759.28
+859214,Excel Is Not A Database Ltd 1044,10001726,2026-07-11,2026,Rep 4,Zone 1,Type 7,Monitor,0.294265,0,408.75,120.28
+352517,Excel Is Not A Database Ltd 629,10003361,2026-01-31,2026,Rep 1,Zone 4,Type 7,Monitor,0.27322,0,155.62,42.52
+139102,Excel Is Not A Database Ltd 550,10004115,2026-09-19,2026,Rep 9,Zone 4,Type 7,Monitor,0.297253,0,424.63,126.22
+388138,Excel Is Not A Database Ltd 136,10000826,2026-02-14,2026,Rep 4,Zone 4,Type 7,Monitor,0.291214,0,179.55,52.29
+665305,Excel Is Not A Database Ltd 470,10001404,2026-02-14,2026,Rep 4,Zone 4,Type 7,Monitor,0.265676,0,177.26,47.09
+258933,Excel Is Not A Database Ltd 25,10003616,2026-02-21,2026,Rep 4,Zone 4,Type 7,Monitor,0.290651,0,181.44,52.74
+667800,Excel Is Not A Database Ltd 661,10001913,2026-07-11,2026,Rep 4,Zone 1,Type 7,Retention priority,0.429881,0,757.44,325.61
+223603,Excel Is Not A Database Ltd 48,10006392,2026-02-27,2026,Rep 9,Zone 4,Type 12,Monitor,0.290202,0,116.4,33.78
+316690,Excel Is Not A Database Ltd 1000,10003475,2026-06-13,2026,Rep 1,Zone 1,Type 7,Monitor,0.371524,0,507.39,188.51
+567295,Excel Is Not A Database Ltd 932,10005459,2026-07-26,2026,Rep 1,Zone 1,Type 7,Monitor,0.314085,0,496.08,155.81
+470554,Excel Is Not A Database Ltd 563,10006135,2026-06-06,2026,Rep 4,Zone 5,Type 9,High value,0.526066,1,748.05,393.52
+217858,Excel Is Not A Database Ltd 434,10007073,2026-08-22,2026,Rep 1,Zone 2,Type 2,High value,0.615285,1,2122.72,1306.08
+473647,Excel Is Not A Database Ltd 423,10001320,2026-05-04,2026,Rep 1,Zone 2,Type 12,Monitor,0.393794,0,440.57,173.49
+844906,Excel Is Not A Database Ltd 462,10007316,2026-05-30,2026,Rep 1,Zone 1,Type 7,Monitor,0.311018,0,249.14,77.49
+373248,Excel Is Not A Database Ltd 213,10004445,2026-08-22,2026,Rep 1,Zone 2,Type 2,High value,0.608278,1,1216.95,740.24
+446376,Excel Is Not A Database Ltd 308,10000876,2026-06-20,2026,Rep 4,Zone 1,Type 7,Monitor,0.292727,0,258.51,75.67
+261350,Excel Is Not A Database Ltd 803,10005423,2026-06-20,2026,Rep 4,Zone 1,Type 7,Monitor,0.266017,0,249.9,66.48
+264531,Excel Is Not A Database Ltd 1127,10006553,2026-07-11,2026,Rep 1,Zone 1,Type 7,Monitor,0.398192,0,374.84,149.26
+388450,Excel Is Not A Database Ltd 49,10001381,2026-08-08,2026,Rep 4,Zone 4,Type 12,Monitor,0.443134,0,374.43,165.92
+756436,Excel Is Not A Database Ltd 909,10005381,2026-07-20,2026,Rep 9,Zone 4,Type 12,Monitor,0.340418,0,346.85,118.07
+512927,Excel Is Not A Database Ltd 530,10001283,2026-07-26,2026,Unassigned,Zone 1,Unknown,Monitor,0.321533,0,285.12,91.68
+330164,Excel Is Not A Database Ltd 111,10005750,2026-08-03,2026,Rep 4,Zone 5,Type 7,Monitor,0.351837,0,460.43,162.0
+359200,Excel Is Not A Database Ltd 440,10002715,2026-08-31,2026,Rep 1,Zone 4,Type 12,Monitor,0.376961,0,467.51,176.23
+538748,Excel Is Not A Database Ltd 345,10001536,2026-09-06,2026,Rep 4,Zone 4,Type 7,Monitor,0.393698,0,472.34,185.96
+788131,Excel Is Not A Database Ltd 796,10003658,2026-09-06,2026,Rep 4,Zone 4,Type 7,Monitor,0.396196,0,457.21,181.14
+136125,Excel Is Not A Database Ltd 738,10004083,2026-09-11,2026,Rep 4,Zone 4,Type 7,Monitor,0.352853,0,393.7,138.92
+353889,Excel Is Not A Database Ltd 355,10000875,2026-09-13,2026,Rep 1,Zone 1,Type 7,Monitor,0.334363,0,590.57,197.46
+555330,Excel Is Not A Database Ltd 230,10000816,2026-09-26,2026,Rep 9,Zone 4,Type 7,Monitor,0.306409,0,308.19,94.43
+324687,Excel Is Not A Database Ltd 719,10006807,2026-09-28,2026,Rep 9,Zone 4,Type 7,Monitor,0.378907,0,300.43,113.84
+928250,Excel Is Not A Database Ltd 485,10004669,2026-09-29,2026,Rep 1,Zone 4,Type 12,Monitor,0.288141,0,584.45,168.4
