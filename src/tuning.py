@@ -3,7 +3,7 @@ Hyperparameter tuning with Optuna, and nested cross-validation, shared by both t
 
 Tuning uses the development set only and scores every candidate by temporal cross-validation
 of the whole pipeline on the task's selection metric. The best trial's score is the maximum of
-many noisy scores, so it is optimistic; the honest estimate of "tune, then refit" comes from
+many noisy scores, so it is optimistic; the estimate of "tune, then refit" comes from
 `nested_cross_validate`: every outer fold is tuned on its own training rows (with inner
 temporal folds) and scored on its validation rows, which took no part in the tuning.
 
@@ -101,7 +101,7 @@ def nested_cross_validate(pipeline, X, y, dates: pd.Series, outer_folds, inner_s
                           scoring: dict, selection_metric: str, search_space: dict, n_trials: int,
                           random_state: int, predict=None, min_inner_train_rows: int = 1, *, keep_models=False):
     """
-    Honest estimate of the tuning procedure. For every outer fold: tune on the outer-training
+    Estimate of the whole tuning procedure. For every outer fold: tune on the outer-training
     rows (inner temporal folds built from their dates, same gap), refit the best pipeline on
     them, and score it on the outer-validation rows on every metric in `scoring`.
 
@@ -140,7 +140,7 @@ def nested_cross_validate(pipeline, X, y, dates: pd.Series, outer_folds, inner_s
 def tuning_report(study, nested_scores: pd.DataFrame, scoring: dict, selection_metric: str, top: int = 5) -> str:
     """
     Best hyperparameters and top trials of the final study (on the whole development set),
-    plus the optimism check (tuning score inside the outer folds vs the honest outer score),
+    plus the optimism check (tuning score inside the outer folds vs the outer score),
     as text.
     """
     sign = 1 if greater_is_better(scoring[selection_metric]) else -1
@@ -163,7 +163,7 @@ def tuning_report(study, nested_scores: pd.DataFrame, scoring: dict, selection_m
         "",
         "Optimism check (nested CV):",
         f"  tuning score inside the outer folds (inner_best) mean = {inner:.4f}",
-        f"  honest score on the outer folds (validation)      mean = {outer.mean():.4f} ± {outer.std(ddof=1):.4f}",
+        f"  score on the outer folds (validation)             mean = {outer.mean():.4f} ± {outer.std(ddof=1):.4f}",
         f"  optimism (inner - outer, in the metric's direction)  = {sign * (inner - outer.mean()):+.4f}",
         "Report the outer validation score as the tuned model's performance.",
     ])

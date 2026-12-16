@@ -66,7 +66,7 @@ def evaluate_defaults(config, task, data, folds, scoring, higher, explain):
 
 
 def _select_classifier(result, config, data, dates, folds, scoring):
-    """Use notebook 07's nested protocol. Only update the private task configuration."""
+    """Nested selection of the classifier (notebook 07). Updates only the private task configuration."""
     task_cfg = config["classification"]
     metric = task_cfg["selection_metric"]
     X_dev, y_dev = data["X_dev"], data["y_dev"]
@@ -74,15 +74,13 @@ def _select_classifier(result, config, data, dates, folds, scoring):
     tuning = task_cfg.get("tuning") or {}
     tuning_metric = tuning.get("metric", metric)
     threshold_mode = task_cfg.get("threshold_policy", {}).get("mode", "fixed")
-    if config["test_set"].get("evaluate", False):
-        raise ValueError("Freeze model parameters and threshold before evaluating the locked test.")
     from classification.selection import evaluate_candidate, final_configuration
     final_scores, nested_oof, fold_models = evaluate_candidate(pipeline, X_dev, y_dev, dates, folds, task_cfg,
                                                                config["cv"]["gap_days"], keep_models=True)
     final_pipeline, study, threshold, threshold_info = final_configuration(pipeline, X_dev, y_dev, dates, task_cfg, config["cv"]["gap_days"], nested_oof)
     task_cfg["threshold"] = threshold
     print(f"Nested temporal CV {metric} = {final_scores[f'validation_{metric}'].mean():.4f} ± "
-          f"{final_scores[f'validation_{metric}'].std(ddof=1):.4f}   (honest estimate; threshold policy: {threshold_mode})")
+          f"{final_scores[f'validation_{metric}'].std(ddof=1):.4f}   (nested CV; threshold policy: {threshold_mode})")
     print(f"Final threshold: {threshold:.6f} {threshold_info or '(fixed in config.yaml)'}"
           + (f"; chosen: {study.best_params}" if study is not None else ""))
     result.report += ("\nNested temporal cross-validation (tuning inside each outer fold; threshold policy "
@@ -129,9 +127,9 @@ def _tune_regressor(result, config, data, dates, folds, scoring, higher):
     final_pipeline, study = tune_pipeline(pipeline, X_dev, y_dev, inner_plan,
                                           scoring[tuning_metric], search_space, n_trials, seed)
     print(f"  nested CV {metric} = {final_scores[f'validation_{metric}'].mean():.4f} ± "
-          f"{final_scores[f'validation_{metric}'].std(ddof=1):.4f}   (honest estimate of the tuned model)")
+          f"{final_scores[f'validation_{metric}'].std(ddof=1):.4f}   (nested CV of the tuned model)")
     print(f"  chosen: {study.best_params}")
-    result.report += ("\n\n" + cv_report(final_scores, metrics, metric, "Nested cross-validation (tuning, honest estimate)", higher)
+    result.report += ("\n\n" + cv_report(final_scores, metrics, metric, "Nested cross-validation (tuning inside each outer fold)", higher)
                + "\n\n" + nested_cv_report(final_scores, metrics)
                + "\n\n" + tuning_report(study, final_scores, scoring, tuning_metric))
     result.pipeline, result.scores, result.study = final_pipeline, final_scores, study

@@ -68,7 +68,7 @@ Tuning uses the same 5 expanding-window folds and 90-day gap, with 20 Optuna tri
 
 Every split, fill, feature and label is checked with one question: **at the moment of the prediction, could we have known this?** ([notebook 11](../notebooks/11_time_dependent_checks.ipynb)).
 
-**Red-flag rule:** a sudden jump in score after a new feature or fix is not kept until it passes that question. For example, adding a customer's purchase count over the *whole* file (later purchases included) gains +0.022 ROC-AUC. That is more than any honest change tried, and it is a leak. Its honest version, `prior_purchase_count`, is already in the model.
+**Red-flag rule:** a sudden jump in score after a new feature or fix is not kept until it passes that question. For example, adding a customer's purchase count over the *whole* file (later purchases included) gains +0.022 ROC-AUC. That is more than any genuine change tried, and it is a leak. Its leak-free version, `prior_purchase_count`, is already in the model.
 
 | Checklist | Where |
 |---|---|
