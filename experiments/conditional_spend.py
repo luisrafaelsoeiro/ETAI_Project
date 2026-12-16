@@ -1,5 +1,10 @@
-"""Exploratory regression study. Development rows only."""
+"""Exploratory regression study. Development rows only.
 
+The study compares alternatives with the blend first chosen in notebook 08 (max_depth 3), so the
+blend is rebuilt with INITIAL_MAX_DEPTH and must reproduce its archived predictions.
+"""
+
+from copy import deepcopy
 from pathlib import Path
 
 import numpy as np
@@ -20,6 +25,7 @@ from src.pipeline import build_pipeline, prepare_task_data
 
 OUT = Path("docs/experiments/conditional_spend")
 CUTOFFS = (0, 1, 3, 7, 15)
+INITIAL_MAX_DEPTH = 3
 
 
 def rule(x):
@@ -142,6 +148,8 @@ def alternatives(a, y, b, gap):
 
 def run():
     config = load_config()
+    blend_config = deepcopy(config["regression"]["model"])
+    blend_config["params"]["max_depth"] = INITIAL_MAX_DEPTH
     d = prepare_task_data(config, "regression")
     x, y = d["X_dev"], d["y_dev"]
     assert x.index.equals(y.index) and rule(x).notna().all()
@@ -159,9 +167,7 @@ def run():
         assert (ref.fold == k).all()
         np.testing.assert_allclose(ref.spend, y.iloc[j])
         np.testing.assert_allclose(ref.business_rule, pred.rule)
-        pipeline = build_pipeline(
-            d["preprocessing_config"], build_model(config["regression"]["model"])
-        )
+        pipeline = build_pipeline(d["preprocessing_config"], build_model(blend_config))
         pipeline.fit(a, y.iloc[i])
         pred["blend"] = pipeline.predict(b)
         np.testing.assert_allclose(pred.blend, ref.blend_hgb_squared, rtol=0, atol=1e-7)

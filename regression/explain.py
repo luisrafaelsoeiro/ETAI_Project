@@ -1,7 +1,13 @@
 """Explain the fixed spend model on development rows it did not train on, describe its
-errors, and report it once on the historical holdout.
+errors, and, only on request, report it once on the historical holdout.
 
-Run after selecting the configuration: python -m regression.explain.
+Run after selecting the configuration:
+
+    python -m regression.explain --output docs/experiments/regression_depth2
+
+By default the historical holdout is neither fitted on nor scored, and the development results go
+to development_explanations.json. --score-holdout adds the one-time holdout report
+(historical_holdout.json); it produced docs/experiments/regression_20261209 for the depth-3 blend.
 
 - SHAP: the model fitted on the training rows of the last development fold explains that
   fold's validation rows (out of fold), so the holdout plays no part in the explanation.
@@ -99,7 +105,7 @@ def shap_explanation(pipeline, X_rows, background):
     return values, base, method
 
 
-def explain(config, output):
+def explain(config, output, score_holdout=False):
     data = prepare_task_data(config, "regression")
     model_config = config["regression"]["model"]
     pipeline = build_pipeline(data["preprocessing_config"], build_model(model_config))
@@ -151,6 +157,22 @@ def explain(config, output):
     pd.DataFrame(local_values).to_csv(output / "shap_local.csv", index=False)
     pd.DataFrame(local_cases).to_csv(output / "shap_cases.csv", index=False)
 
+    development_report = {
+        "scope": "Development rows only: out-of-fold predictions and SHAP on the last fold",
+        "model": model_config,
+        "development_oof": {"model": regression_metrics(oof.actual, oof.model),
+                            "business_rule": regression_metrics(oof.actual, oof.rule), "rows": len(oof)},
+        "shap": {"scope": f"Out-of-fold: last development fold ({len(X_fold)} purchases, model fitted on "
+                          f"the {len(train)} earlier training purchases)",
+                 "method": method, "max_additivity_error_eur": additivity, "shap_version": shap.__version__},
+    }
+    save_global_plot(global_values, output)
+    if not score_holdout:
+        (output / "development_explanations.json").write_text(json.dumps(development_report, indent=2) + "\n",
+                                                             encoding="utf-8")
+        print(json.dumps(development_report, indent=2))
+        return
+
     # 3. Historical holdout, scored once with the model refitted on all development rows
     final = clone(pipeline).fit(X_dev, y_dev)
     X_test, y_test = data["X_test"], data["y_test"].to_numpy(dtype=float)
@@ -162,27 +184,29 @@ def explain(config, output):
         "model": model_config, "n_rows": len(X_test),
         **regression_metrics(y_test, holdout),
         "business_rule": regression_metrics(y_test, holdout_rule),
-        "development_oof": {"model": regression_metrics(oof.actual, oof.model),
-                            "business_rule": regression_metrics(oof.actual, oof.rule), "rows": len(oof)},
-        "shap": {"scope": f"Out-of-fold: last development fold ({len(X_fold)} purchases, model fitted on "
-                          f"the {len(train)} earlier training purchases)",
-                 "method": method, "max_additivity_error_eur": additivity, "shap_version": shap.__version__},
+        "development_oof": development_report["development_oof"],
+        "shap": development_report["shap"],
         "tail_errors": tail_error_comparison(oof.model.to_numpy(), oof.actual.to_numpy(), y_test, holdout),
     }
     (output / "historical_holdout.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(report, indent=2))
 
+
+def save_global_plot(global_values, output):
     fig, ax = plt.subplots(figsize=(8, 4))
     global_values.head(10).sort_values().plot.barh(ax=ax)
     ax.set(title="What the spend prediction relies on (out-of-fold)", xlabel="Mean absolute SHAP contribution (EUR)")
     fig.tight_layout()
     fig.savefig(output / "shap_global.png", dpi=150)
     plt.close(fig)
-    print(json.dumps(report, indent=2))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default="config.yaml")
     parser.add_argument("--output", default="results/regression_experiment")
+    parser.add_argument("--score-holdout", action="store_true",
+                        help="Also refit on all development rows and score the historical holdout once.")
     args = parser.parse_args()
-    explain(yaml.safe_load(Path(args.config).read_text(encoding="utf-8")), args.output)
+    explain(yaml.safe_load(Path(args.config).read_text(encoding="utf-8")), args.output,
+            score_holdout=args.score_holdout)

@@ -6,8 +6,12 @@ Nested temporal grid search for the spend blend (boosting + business rule). Deve
     python -m experiments.nested_grid_compare
 
 The first command is the main search: 243 boosting settings x 3 rule weights = 729
-combinations, which include the delivered blend and its depth-2 variant. The second is the
-preliminary 486-combination search without learning rate 0.04.
+combinations, which include the initial depth-3 blend and its depth-2 variant. The second is
+the preliminary 486-combination search without learning rate 0.04.
+
+The search ran when config.yaml delivered the depth-3 blend. config.yaml now delivers depth 2,
+so the script fixes the reference at INITIAL_MAX_DEPTH = 3 ("current" in the saved files) and
+reproduces the saved records with either configuration.
 
 - Outer folds: the delivery folds (5 expanding windows, 90-day gap, config.yaml -> cv).
 - Inner folds: 3 expanding windows with the same gap, cut from each outer training set.
@@ -21,7 +25,7 @@ preliminary 486-combination search without learning rate 0.04.
 - Selection: lowest mean inner RMSE. Candidates within half a cent of the best are tied, and
   ties go to the simplest one: smaller max_depth, fewer iterations, larger min_samples_leaf,
   larger L2, smaller learning rate, larger rule weight. The training-validation gap is not used.
-- Outer comparison: the per-fold selection, the delivered blend, the delivered blend with
+- Outer comparison: the per-fold selection, the initial depth-3 blend, the same blend with
   max_depth 2 and the rule alone, each refitted with the full pipeline.
 
 The study is exploratory: the training-validation gaps on these outer folds motivated it.
@@ -66,6 +70,7 @@ GRID = {
     "l2_regularization": [1.0, 5.0, 10.0],
 }
 WEIGHTS = [0.35, 0.50, 0.65]
+INITIAL_MAX_DEPTH = 3  # the blend first chosen in notebook 08, kept as this search's reference
 INNER_SPLITS = 3
 TIE_EUR = 0.005
 # (column, ascending): the first rows after sorting are the simplest
@@ -135,6 +140,7 @@ def main():
     scoring = select_scoring(reg_evaluate.SCORING, task["metrics"])
 
     base = deepcopy(task["model"])
+    base["params"]["max_depth"] = INITIAL_MAX_DEPTH
     fixed = {k: v for k, v in base["params"].items() if k not in GRID}  # random_state
     current_params = {k: base["params"][k] for k in PARAMS}
     depth2_params = {**current_params, "max_depth": 2}
@@ -156,7 +162,7 @@ def main():
             X_check, y_check = X.iloc[rows_check], y.iloc[rows_check]
             Xt, Xc, rule = prepare_split(prep_config, base, X_fit, y_fit, X_check)
 
-            # the shortcut must reproduce the full pipeline (delivered settings, weight 0.5)
+            # the shortcut must reproduce the full pipeline (depth-3 reference, weight 0.5)
             full = build_pipeline(prep_config, reg_model.build_model(base)).fit(X_fit, y_fit)
             short = score_setting(Xt, y_fit, Xc, y_check, rule, current_params, fixed)
             reference = root_mean_squared_error(y_check, full.predict(X_check))
