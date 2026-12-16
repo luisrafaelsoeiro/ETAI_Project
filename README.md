@@ -23,7 +23,7 @@ For each purchase at **Everything & Then Some, Ltd.**, we estimate whether the c
 
 **Campaign scenario.** At €50 per contact and assuming 10% of contacted non-returners would come back, targeting purchases with a return probability below 0.50 yielded a [simulated net gain](docs/interpretation.md#campaign-decisions-and-expected-spend) of €10,159 per 1,000 purchase occasions, compared with €7,307 for the recency rule. A controlled trial would be needed to measure the actual effect.
 
-**Kaggle.** `ATI_Group_07_Version09.csv` scored **0.80407 public F1** on 70% of the test set. The pipeline reproduces the file exactly after the [gap limits](docs/experiments/gap_bounds_20261213/README.md) update (700 predicted returns in 986 purchases). We selected the model and threshold (0.50) on development data.
+**Kaggle.** `ATI_Group_07_Version09.csv` scored **0.80407 public F1** on 70% of the test set. We reproduced the file exactly on Windows. On macOS, 2 of the 986 predictions differed near the threshold. We selected the model and threshold (0.50) on development data.
 
 ## Quick start
 
